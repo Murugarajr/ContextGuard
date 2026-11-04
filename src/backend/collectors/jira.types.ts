@@ -6,8 +6,11 @@ export type JiraIssueData = {
     status?: { name: string; statusCategory?: { key: string } };
     issuetype?: { id: string; name: string; hierarchyLevel?: number };
     project?: { id: string };
-    assignee?: { displayName: string } | null;
+    assignee?: unknown;
     updated?: string;
+    /** Jira JSON is untrusted; normalize before exposing field knowledge. */
+    labels?: unknown;
+    resolution?: unknown;
   };
 };
 

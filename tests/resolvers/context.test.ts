@@ -12,6 +12,117 @@ const setup = () => {
 };
 
 describe('release resolvers', () => {
+  it('preserves PAY-style fix-version retrieval and normalizes its two visible Tasks', async () => {
+    const { jira, getReleaseIssues } = setup();
+    vi.mocked(jira.project).mockResolvedValue({ id: '10000', key: 'PAY' });
+    vi.mocked(jira.version).mockResolvedValue({
+      id: '10000',
+      name: 'Atlas Payments v4.2',
+      projectId: 10000,
+      released: false,
+    });
+    vi.mocked(jira.search).mockResolvedValue({
+      isLast: true,
+      issues: ['Implement instant refund validation', 'Review refund processing requirements'].map(
+        (summary, index) => ({
+          ...issue,
+          id: String(101 + index),
+          key: `PAY-${index + 1}`,
+          fields: {
+            ...issue.fields,
+            summary,
+            project: { id: '10000' },
+            issuetype: { id: '10001', name: 'Task' },
+            status: { name: 'To Do', statusCategory: { key: 'new' } },
+            assignee: { displayName: 'Fixture Owner' },
+            labels: [],
+            resolution: null,
+          },
+        }),
+      ),
+    });
+    const result = await getReleaseIssues({
+      context: { ...context, extension: { project: { id: '10000' } } },
+      payload: { release: { kind: 'version', id: '10000' } },
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        release: { title: 'Atlas Payments v4.2', status: 'Unreleased' },
+        issues: [1, 2].map((index) => ({
+          key: `PAY-${index}`,
+          status: 'To Do',
+          statusCategory: 'new',
+          type: 'Task',
+          assignee: 'Fixture Owner',
+          labels: { state: 'available', value: [] },
+          resolution: { state: 'available', value: null },
+          evidence: { source: 'jira', objectKey: `PAY-${index}`, url: `/browse/PAY-${index}` },
+          collectedAt: expect.any(String),
+        })),
+        coverage: {
+          scope: 'visible-issues-in-selected-release',
+          startedFromFirstPage: true,
+          pagesRetrieved: 1,
+          uniqueIssuesLoaded: 2,
+          hasMore: false,
+        },
+      },
+    });
+    expect(jira.search).toHaveBeenCalledWith(
+      'project = 10000 AND fixVersion = 10000 ORDER BY key ASC',
+      undefined,
+    );
+    expect(jira.permissions).toHaveBeenCalledWith('10000');
+  });
+
+  it('deduplicates one page and reports only that page of visible issue coverage', async () => {
+    const { jira, getReleaseIssues } = setup();
+    vi.mocked(jira.search).mockResolvedValue({
+      issues: [issue, issue],
+      isLast: false,
+      nextPageToken: 'next',
+    });
+    const result = await getReleaseIssues({
+      context,
+      payload: { release: { kind: 'version', id: '42' } },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error('Expected fixture success');
+    expect(result.data.issues).toHaveLength(1);
+    expect(result.data.coverage).toEqual({
+      scope: 'visible-issues-in-selected-release',
+      startedFromFirstPage: true,
+      pagesRetrieved: 1,
+      uniqueIssuesLoaded: 1,
+      hasMore: true,
+      firstCollectedAt: result.data.collectedAt,
+      lastCollectedAt: result.data.collectedAt,
+    });
+    expect(result.data.issues[0]?.collectedAt).toBe(result.data.collectedAt);
+  });
+
+  it('does not present a continuation page as the entire visible result set', async () => {
+    const { jira, getReleaseIssues } = setup();
+    vi.mocked(jira.search).mockResolvedValue({ issues: [], isLast: true });
+    const result = await getReleaseIssues({
+      context,
+      payload: { release: { kind: 'version', id: '42' }, nextPageToken: 'continuation' },
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        issues: [],
+        coverage: {
+          startedFromFirstPage: false,
+          uniqueIssuesLoaded: 0,
+          pagesRetrieved: 1,
+          hasMore: false,
+        },
+      },
+    });
+  });
+
   it('lists versions and epic types using hierarchy rather than translated names', async () => {
     const { jira, listReleases } = setup();
     const result = await listReleases({ context, payload: {} });

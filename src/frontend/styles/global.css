@@ -183,6 +183,56 @@ td:first-child {
   background: var(--ds-background-information, #e9f2ff);
   color: var(--ds-text-information, #0055cc);
 }
+.issue-context {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ds-text-subtle, #44546f);
+}
+.issue-context summary {
+  cursor: pointer;
+}
+.issue-context summary:focus-visible,
+.unevaluated-issues summary:focus-visible {
+  outline: 2px solid var(--ds-border-focused, #388bff);
+  outline-offset: 3px;
+}
+.issue-context dl {
+  margin: 8px 0 0;
+}
+.issue-context dt {
+  font-weight: 600;
+}
+.issue-context dd {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+.blocker-findings {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ds-border, #dcdfe4);
+}
+.blocker-findings h3,
+.blocker-findings h4 {
+  margin: 0 0 8px;
+}
+.finding-list {
+  list-style: none;
+  padding: 0;
+}
+.finding-list > li {
+  border-left: 3px solid var(--ds-border-danger, #c9372c);
+  padding: 12px 16px;
+  margin: 12px 0;
+  background: var(--ds-background-danger, #ffedeb);
+  overflow-wrap: anywhere;
+}
+.unevaluated-issues {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.unevaluated-issues summary {
+  cursor: pointer;
+}
 .sr-only {
   position: absolute;
   width: 1px;

@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { invoke, router } from '@forge/bridge';
 import App from '../../src/frontend/App';
+import type { ReleaseIssuesPage } from '../../src/shared/types/release';
+import { blockerContext, blockerIssue } from '../fixtures/releaseContext';
 
 vi.mock('@forge/bridge', () => ({
   invoke: vi.fn(),
   router: { open: vi.fn().mockResolvedValue(undefined) },
 }));
 
-const release = { kind: 'version', id: '42', title: 'Payments 4.2', status: 'Unreleased' };
+const release = { kind: 'version' as const, id: '42', title: 'Payments 4.2', status: 'Unreleased' };
 const options = { ok: true, data: { releases: [release] } };
 const issues = {
   ok: true,
@@ -27,11 +29,24 @@ const issues = {
         assignee: null,
         updatedAt: '',
         url: '/browse/PAY-1',
+        labels: { state: 'available', value: [] },
+        resolution: { state: 'available', value: null },
+        evidence: { source: 'jira', type: 'jira-issue', objectKey: 'PAY-1', url: '/browse/PAY-1' },
+        collectedAt: '2026-11-03T12:00:00Z',
       },
     ],
     collectedAt: '2026-11-03T12:00:00Z',
+    coverage: {
+      scope: 'visible-issues-in-selected-release',
+      startedFromFirstPage: true,
+      pagesRetrieved: 1,
+      uniqueIssuesLoaded: 1,
+      hasMore: false,
+      firstCollectedAt: '2026-11-03T12:00:00Z',
+      lastCollectedAt: '2026-11-03T12:00:00Z',
+    },
   },
-};
+} satisfies { ok: true; data: ReleaseIssuesPage };
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -39,6 +54,292 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('project page', () => {
+  it('refresh hides old findings and updates from the new evidence; access failures never become clear results', async () => {
+    let finishRefresh!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      finishRefresh = resolve;
+    });
+    vi.mocked(invoke)
+      .mockResolvedValueOnce({ ok: true, data: { releases: [blockerContext.release] } })
+      .mockResolvedValueOnce({ ok: true, data: blockerContext })
+      .mockImplementationOnce(() => pending as ReturnType<typeof invoke>)
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'PERMISSION_DENIED', message: 'Access lost.' },
+      });
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:10000');
+    await screen.findByRole('heading', { name: 'Unresolved release blocker: PAY-1' });
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh issues' }));
+    expect(screen.queryByRole('region', { name: 'Release blocker check' })).toBeNull();
+    await act(async () =>
+      finishRefresh({
+        ok: true,
+        data: {
+          ...blockerContext,
+          issues: [{ ...blockerIssue, labels: { state: 'available', value: [] } }],
+        },
+      }),
+    );
+    expect(await screen.findByText('No matching blockers in evaluated issues')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Unresolved release blocker: PAY-1' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh issues' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Access lost.');
+    expect(screen.queryByRole('region', { name: 'Release blocker check' })).toBeNull();
+    expect(screen.queryByText('No matching blockers in evaluated issues')).toBeNull();
+  });
+
+  it('keeps findings on page failure, replaces duplicates on success and rejects late findings after selection changes', async () => {
+    let finishPage!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      finishPage = resolve;
+    });
+    const firstPage = {
+      ...blockerContext,
+      nextPageToken: 'next',
+      coverage: { ...blockerContext.coverage, hasMore: true },
+    };
+    vi.mocked(invoke)
+      .mockResolvedValueOnce({ ok: true, data: { releases: [blockerContext.release, release] } })
+      .mockResolvedValueOnce({ ok: true, data: firstPage })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'UPSTREAM_ERROR', message: 'Next page failed.' },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          ...firstPage,
+          issues: [
+            {
+              ...blockerIssue,
+              resolution: { state: 'available', value: { id: '1', name: 'Fixed' } },
+            },
+          ],
+        },
+      })
+      .mockImplementationOnce(() => pending as ReturnType<typeof invoke>)
+      .mockResolvedValueOnce(issues);
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:10000');
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more issues' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Next page failed.');
+    expect(screen.getByRole('heading', { name: 'Unresolved release blocker: PAY-1' })).toBeTruthy();
+    expect(screen.getByText(/More pages remain; results are partial/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Load more issues' }));
+    expect(await screen.findByText('No matching blockers in evaluated issues')).toBeTruthy();
+    expect(
+      screen.getByText('1 evaluated · 0 not evaluated · 1 retrieved visible issues'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Unresolved release blocker: PAY-1' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Load more issues' }));
+    await userEvent.selectOptions(screen.getByLabelText('Release'), 'version:42');
+    await screen.findByText('Verify receipt');
+    await act(async () => finishPage({ ok: true, data: blockerContext }));
+    expect(screen.queryByRole('heading', { name: 'Unresolved release blocker: PAY-1' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Payments 4.2' })).toBeTruthy();
+  });
+
+  it('does not present an empty retrieved page as an empty release when more pages remain', async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce(options)
+      .mockResolvedValueOnce({
+        ...issues,
+        data: {
+          ...issues.data,
+          issues: [],
+          nextPageToken: 'next',
+          coverage: { ...issues.data.coverage, uniqueIssuesLoaded: 0, hasMore: true },
+        },
+      });
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+    expect(await screen.findByText('No visible issues on retrieved pages')).toBeTruthy();
+    expect(screen.queryByText('No visible issues in this release')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Load more issues' })).toBeTruthy();
+  });
+
+  it('renders known labels, resolution, collection time and a working Jira evidence link', async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce(options)
+      .mockResolvedValueOnce({
+        ...issues,
+        data: {
+          ...issues.data,
+          issues: [
+            {
+              ...issues.data.issues[0],
+              labels: { state: 'available', value: ['payments', 'release-blocker'] },
+              resolution: { state: 'available', value: { id: '1', name: 'Fixed' } },
+            },
+          ],
+        },
+      });
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+    await userEvent.click(await screen.findByText('Context details for PAY-1'));
+    expect(screen.getByText('payments, release-blocker')).toBeTruthy();
+    expect(screen.getByText('Fixed')).toBeTruthy();
+    expect(screen.getByText(/1 page retrieved/)).toBeTruthy();
+    expect(screen.getByText(/Jira reports no more visible results/)).toBeTruthy();
+    expect(document.querySelector('time')?.dateTime).toBe('2026-11-03T12:00:00Z');
+    expect(screen.queryByText(/confidence score|ready to release/i)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Open Jira evidence for PAY-1' }));
+    expect(router.open).toHaveBeenCalledWith('/browse/PAY-1');
+  });
+
+  it('renders No labels and Unresolved only for explicitly known empty values', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(options).mockResolvedValueOnce(issues);
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+    await userEvent.click(await screen.findByText('Context details for PAY-1'));
+    expect(screen.getByText('No labels')).toBeTruthy();
+    expect(screen.getByText('Unresolved')).toBeTruthy();
+  });
+
+  it.each(['missing', 'malformed'] as const)(
+    'renders unavailable states for %s fields',
+    async (reason) => {
+      vi.mocked(invoke)
+        .mockResolvedValueOnce(options)
+        .mockResolvedValueOnce({
+          ...issues,
+          data: {
+            ...issues.data,
+            issues: [
+              {
+                ...issues.data.issues[0],
+                labels: { state: 'unavailable', reason },
+                resolution: { state: 'unavailable', reason },
+                assignee: undefined,
+              },
+            ],
+          },
+        });
+      render(<App />);
+      await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+      await userEvent.click(await screen.findByText('Context details for PAY-1'));
+      expect(screen.getByText('Labels unavailable')).toBeTruthy();
+      expect(screen.getByText('Resolution unavailable')).toBeTruthy();
+      expect(screen.getByText('Owner unavailable')).toBeTruthy();
+      expect(screen.queryByText('No labels')).toBeNull();
+      expect(screen.queryByText('Unresolved')).toBeNull();
+      expect(screen.queryByText('Unassigned')).toBeNull();
+    },
+  );
+
+  it('refreshes from page one and replaces the old context and collection window', async () => {
+    let finishRefresh!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      finishRefresh = resolve;
+    });
+    vi.mocked(invoke)
+      .mockResolvedValueOnce(options)
+      .mockResolvedValueOnce(issues)
+      .mockImplementationOnce(() => pending as ReturnType<typeof invoke>);
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+    await screen.findByText('Verify receipt');
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh issues' }));
+    expect(screen.queryByText('Verify receipt')).toBeNull();
+    expect(screen.getByText('Loading release issues…')).toBeTruthy();
+    const newTime = '2026-11-04T13:00:00Z';
+    await act(async () =>
+      finishRefresh({
+        ...issues,
+        data: {
+          ...issues.data,
+          collectedAt: newTime,
+          coverage: {
+            ...issues.data.coverage,
+            firstCollectedAt: newTime,
+            lastCollectedAt: newTime,
+          },
+          issues: [
+            {
+              ...issues.data.issues[0],
+              summary: 'Fresh receipt',
+              collectedAt: newTime,
+              labels: { state: 'available', value: ['fresh'] },
+            },
+          ],
+        },
+      }),
+    );
+    expect(await screen.findByText('Fresh receipt')).toBeTruthy();
+    expect(screen.getByText(/1 page retrieved/)).toBeTruthy();
+    expect([...document.querySelectorAll('time')].every((time) => time.dateTime === newTime)).toBe(
+      true,
+    );
+    expect(invoke).toHaveBeenLastCalledWith('getReleaseIssues', {
+      release: { kind: 'version', id: '42' },
+    });
+  });
+
+  it('keeps prior coverage partial when loading the next page fails', async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce(options)
+      .mockResolvedValueOnce({
+        ...issues,
+        data: {
+          ...issues.data,
+          nextPageToken: 'next',
+          coverage: { ...issues.data.coverage, hasMore: true },
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'UPSTREAM_ERROR', message: 'Next page failed.' },
+      });
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more issues' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Next page failed.');
+    expect(screen.getByText('Verify receipt')).toBeTruthy();
+    expect(screen.getByText(/1 page retrieved/)).toBeTruthy();
+    expect(screen.getByText(/More visible results remain/)).toBeTruthy();
+    expect(screen.queryByText(/Jira reports no more visible results/)).toBeNull();
+    expect(screen.queryByText('No visible issues in this release')).toBeNull();
+  });
+
+  it('discards context and coverage from a late page after changing selection', async () => {
+    let finishPage!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      finishPage = resolve;
+    });
+    const secondRelease = { ...release, id: '43', title: 'Payments 4.3' };
+    vi.mocked(invoke)
+      .mockResolvedValueOnce({ ok: true, data: { releases: [release, secondRelease] } })
+      .mockResolvedValueOnce({
+        ...issues,
+        data: {
+          ...issues.data,
+          nextPageToken: 'next',
+          coverage: { ...issues.data.coverage, hasMore: true },
+        },
+      })
+      .mockImplementationOnce(() => pending as ReturnType<typeof invoke>)
+      .mockResolvedValueOnce({
+        ...issues,
+        data: {
+          ...issues.data,
+          release: secondRelease,
+          issues: [],
+          coverage: { ...issues.data.coverage, uniqueIssuesLoaded: 0 },
+        },
+      });
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more issues' }));
+    await userEvent.selectOptions(screen.getByLabelText('Release'), 'version:43');
+    await screen.findByText('No visible issues in this release');
+    await act(async () => finishPage(issues));
+    expect(screen.queryByText('Verify receipt')).toBeNull();
+    expect(screen.getByText(/0 visible issues loaded/)).toBeTruthy();
+    expect(screen.getByText(/1 page retrieved/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Payments 4.3' })).toBeTruthy();
+  });
+
   it('loads additional release pages without reloading completed source lists', async () => {
     vi.mocked(invoke)
       .mockResolvedValueOnce({ ok: true, data: { releases: [release], versionStartAt: 50 } })
@@ -61,23 +362,50 @@ describe('project page', () => {
   it('appends issue pages while removing duplicate issues', async () => {
     vi.mocked(invoke)
       .mockResolvedValueOnce(options)
-      .mockResolvedValueOnce({ ...issues, data: { ...issues.data, nextPageToken: 'next' } })
       .mockResolvedValueOnce({
         ...issues,
         data: {
           ...issues.data,
+          nextPageToken: 'next',
+          coverage: { ...issues.data.coverage, hasMore: true },
+        },
+      })
+      .mockResolvedValueOnce({
+        ...issues,
+        data: {
+          ...issues.data,
+          collectedAt: '2026-11-03T12:01:00Z',
+          coverage: {
+            ...issues.data.coverage,
+            startedFromFirstPage: false,
+            firstCollectedAt: '2026-11-03T12:01:00Z',
+            lastCollectedAt: '2026-11-03T12:01:00Z',
+            uniqueIssuesLoaded: 2,
+          },
           issues: [
-            ...issues.data.issues,
+            {
+              ...issues.data.issues[0],
+              labels: { state: 'available', value: ['new-evidence'] },
+              collectedAt: '2026-11-03T12:01:00Z',
+            },
             { ...issues.data.issues[0], id: '102', key: 'PAY-2', summary: 'Confirm rollout' },
           ],
         },
       });
     render(<App />);
     await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+    expect(await screen.findByText('More visible results remain.', { exact: false })).toBeTruthy();
     await userEvent.click(await screen.findByRole('button', { name: 'Load more issues' }));
     expect(await screen.findByText('Confirm rollout')).toBeTruthy();
     expect(screen.getAllByText('Verify receipt')).toHaveLength(1);
     expect(screen.getByText(/2 visible issues loaded/)).toBeTruthy();
+    expect(screen.getByText(/2 pages retrieved/)).toBeTruthy();
+    expect(screen.getByText(/Jira reports no more visible results/)).toBeTruthy();
+    await userEvent.click(screen.getByText('Context details for PAY-1'));
+    expect(screen.getByText('new-evidence')).toBeTruthy();
+    const times = [...document.querySelectorAll('time')].map((time) => time.dateTime);
+    expect(times).toContain('2026-11-03T12:00:00Z');
+    expect(times).toContain('2026-11-03T12:01:00Z');
     expect(invoke).toHaveBeenLastCalledWith('getReleaseIssues', { release, nextPageToken: 'next' });
   });
 
@@ -175,7 +503,14 @@ describe('project page', () => {
   it('shows an empty issue list without claiming the release is safe', async () => {
     vi.mocked(invoke)
       .mockResolvedValueOnce(options)
-      .mockResolvedValueOnce({ ...issues, data: { ...issues.data, issues: [] } });
+      .mockResolvedValueOnce({
+        ...issues,
+        data: {
+          ...issues.data,
+          issues: [],
+          coverage: { ...issues.data.coverage, uniqueIssuesLoaded: 0 },
+        },
+      });
     render(<App />);
     await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
     expect(await screen.findByText('No visible issues in this release')).toBeTruthy();
@@ -192,7 +527,12 @@ describe('project page', () => {
       .mockImplementationOnce(() => first as ReturnType<typeof invoke>)
       .mockResolvedValueOnce({
         ...issues,
-        data: { ...issues.data, release: secondRelease, issues: [] },
+        data: {
+          ...issues.data,
+          release: secondRelease,
+          issues: [],
+          coverage: { ...issues.data.coverage, uniqueIssuesLoaded: 0 },
+        },
       });
     render(<App />);
     await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');

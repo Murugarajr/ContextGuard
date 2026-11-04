@@ -2,7 +2,7 @@
 
 ContextGuard helps delivery leads answer: **Can we release safely, and has anything changed since we agreed to build it?** Work status alone misses changing decisions, dependencies, and missing evidence. The planned product connects those sources into an explained release-confidence report.
 
-This repository currently implements the **Phase 1 Forge foundation**, deployed as version **2.0.0** and installed on **contextguard-dev.atlassian.net** in the Forge development environment. The user manually verified project navigation, page rendering with the Dev badge, and the empty state inside Atlas Payments (PAY). Release selection, live issue retrieval, and independent backend request success remain pending. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the phase checklist and verification results.
+ContextGuard is deployed as development version **2.2.0**, used by the existing installation on **contextguard-dev.atlassian.net**. The user previously verified the PAY fix-version read path and reported 2.1.0 rendering of PAY-1/PAY-2 details, No labels, Unresolved, issue-specific evidence links, collection timestamps, status, and owners. Link navigation, raw-field parity, coverage, refresh, missing-field, and multi-page live checks remain unverified. The first label-based blocker rule is now deployed in 2.2.0 but **live-unverified**; positive findings remain **fixture-tested only**. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the actual receipt, verification boundaries, and baseline checklist.
 
 Implemented features:
 
@@ -11,6 +11,8 @@ Implemented features:
 - Release issue table showing issue key, summary, status, and owner, with Jira navigation.
 - Refresh, loading, empty, error, permission-denied, and additional-page states.
 - Backend validation, invoking-user Jira requests, release-project membership checks, and safe errors.
+- Expandable per-issue labels/resolution/evidence details, unavailable-field states, page coverage, and collection times (2.1.0; limited UI observations live-verified).
+- Unresolved-blocker check (development 2.2.0; live-unverified): exact `release-blocker` label plus explicitly null resolution, with critical severity, evidence, collection time, and a recommended action. Unknown evidence is not evaluated. Findings cover retrieved visible issues only and provide no readiness verdict or score. Positive findings are fixture-tested only.
 
 ## Architecture
 
@@ -24,7 +26,7 @@ flowchart TD
     F --> A
 ```
 
-Phase 2 adds other context sources and storage; later phases add risk scoring, drift, Rovo, MCP, and audited writes. Those capabilities are not yet implemented.
+The pure blocker rule runs over the current merged Jira context in the UI without another request. Other context sources, storage, additional rules, scoring, drift, Rovo, MCP, and audited writes are not implemented.
 
 ## Local setup
 
@@ -60,6 +62,7 @@ The selected installation target is **contextguard-dev.atlassian.net**. Forge lo
 - The resolver derives the project from its Forge invocation context, checks Browse Projects permission, and validates the selected version/epic belongs to that project before searching.
 - IDs are strictly validated before JQL interpolation. All searches explicitly constrain the project. User-provided JQL and arbitrary URLs are not accepted.
 - The enhanced [`POST /rest/api/3/search/jql`](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/) endpoint uses `nextPageToken`; project versions use offset pagination.
+- The local increment retains the current search fields and adds `labels` and `resolution`. Explicit empty labels and null resolution are distinct from unavailable or malformed fields. No completion/readiness inference is made from display names. Coverage counts only retrieved, deduplicated issues visible to the invoking user in the selected release; it is not a project/release total. Each issue retains its collection time, and multi-page results show their collection window rather than claiming an atomic snapshot.
 - Epic types are discovered through hierarchy level 1 using the documented, currently experimental [project issue-types endpoint](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-types/). Epic selection includes the root and its immediate children in this project.
 - Raw Jira error bodies, tokens, and customer content are not returned in errors or logs. Phase 1 performs no Jira writes or persistent caching.
 
@@ -78,12 +81,11 @@ Tests validate behavior using a mocked Jira transport and mocked Forge bridge. T
 
 ## Demo instructions
 
-Follow [the manual Phase 1 data guide](docs/PHASE1_MANUAL_DATA.md) to confirm PAY's actual issue types and required fields, then manually create the user-requested unreleased version and two test issues. The assistant does not seed data automatically. Select the release in ContextGuard and compare the issues against Jira. Verify refresh, empty releases, and pagination where the dataset permits. The full Atlas Payments v4.2 multi-source demo described in the specification is scheduled for later phases.
+The minimal dataset already exists and was verified by the user: version **Atlas Payments v4.2** (ID `10000`), **PAY-1**, and **PAY-2**. Do not recreate it or add data for this increment. After an approved development deployment, select the existing fix version, compare context details with the same issues, and separately verify refresh. The [manual Phase 1 data guide](docs/PHASE1_MANUAL_DATA.md) records the original setup. The full multi-source demo is scheduled for later phases.
 
 ## Known limitations and roadmap
 
-- Development installation is confirmed on `contextguard-dev.atlassian.net`. The user verified navigation, page rendering, and the empty state in PAY; release selection, live issue retrieval, and independent backend request success remain pending.
-- Forge lint and development deployment pass. Phase 1 acceptance still requires a working installed Jira page.
+- The fix-version read path and the user's reported 2.1.0 context-details UI observations are live-verified. Evidence navigation, raw-field parity, coverage, refresh, and missing-field/multi-page/epic/error scenarios remain unverified. The blocker increment is deployed as development 2.2.0 but has not been live-verified; positive findings remain fixture-tested only.
 - Dependency advisories remain in the Atlassian SDK/tool graph after compatible fixes; counts and scope are recorded in `IMPLEMENTATION_STATUS.md`. Production readiness remains unverified.
 - Deployment-issue selection and recently viewed releases are scheduled after the foundation.
 - The current list includes only accessible work within the current project and the epic's immediate children; it does not recursively enumerate subtasks or cross-project epic children.

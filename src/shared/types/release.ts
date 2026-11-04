@@ -1,4 +1,4 @@
-/** Phase 1 transport types. The multi-source ReleaseContext is introduced in Phase 2. */
+/** Jira-only context types. Other sources and a risk verdict are not represented. */
 export type ReleaseKind = 'version' | 'epic';
 
 export type ReleaseSelection = { kind: ReleaseKind; id: string };
@@ -14,11 +14,31 @@ export type ReleaseIssue = {
   key: string;
   summary: string;
   status: string;
-  statusCategory: string;
+  statusCategory?: string;
   type: string;
-  assignee: string | null;
-  updatedAt: string;
+  /** Null is explicitly unassigned; absent means unavailable. */
+  assignee?: string | null;
+  updatedAt?: string;
   url: string;
+  labels: ContextField<string[]>;
+  resolution: ContextField<JiraResolution | null>;
+  evidence: { source: 'jira'; type: 'jira-issue'; objectKey: string; url: string };
+  collectedAt: string;
+};
+
+export type ContextField<T> =
+  { state: 'available'; value: T } | { state: 'unavailable'; reason: 'missing' | 'malformed' };
+
+export type JiraResolution = { id: string; name: string };
+
+export type IssueCoverage = {
+  scope: 'visible-issues-in-selected-release';
+  startedFromFirstPage: boolean;
+  pagesRetrieved: number;
+  uniqueIssuesLoaded: number;
+  hasMore: boolean;
+  firstCollectedAt: string;
+  lastCollectedAt: string;
 };
 
 export type ReleaseOptionsPage = {
@@ -32,4 +52,5 @@ export type ReleaseIssuesPage = {
   issues: ReleaseIssue[];
   nextPageToken?: string;
   collectedAt: string;
+  coverage: IssueCoverage;
 };

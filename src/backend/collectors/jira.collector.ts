@@ -7,6 +7,7 @@ import type {
 import type { JiraIssueData, JiraReader, JiraVersion, SearchPage } from './jira.types';
 import { assertProjectAccess } from '../permissions/accessControl';
 import { AppError } from '../utils/errors';
+import { normalizeJiraIssue } from './jira.normalization';
 
 const versionOption = (version: JiraVersion): ReleaseOption => ({
   kind: 'version',
@@ -110,21 +111,27 @@ export class JiraReleaseCollector {
       `project = ${projectId} AND ${clause} ORDER BY key ASC`,
       pageToken,
     );
+    const nextPageToken = nextCursor(page, pageToken);
+    const collectedAt = new Date().toISOString();
+    const issues = [
+      ...new Map(
+        page.issues.map((issue) => [issue.id, normalizeJiraIssue(issue, collectedAt)]),
+      ).values(),
+    ];
     return {
       release,
-      issues: page.issues.map((issue) => ({
-        id: issue.id,
-        key: issue.key,
-        summary: issue.fields.summary ?? 'Summary unavailable',
-        status: issue.fields.status?.name ?? 'Status unavailable',
-        statusCategory: issue.fields.status?.statusCategory?.key ?? 'unknown',
-        type: issue.fields.issuetype?.name ?? 'Type unavailable',
-        assignee: issue.fields.assignee?.displayName ?? null,
-        updatedAt: issue.fields.updated ?? '',
-        url: `/browse/${encodeURIComponent(issue.key)}`,
-      })),
-      nextPageToken: nextCursor(page, pageToken),
-      collectedAt: new Date().toISOString(),
+      issues,
+      nextPageToken,
+      collectedAt,
+      coverage: {
+        scope: 'visible-issues-in-selected-release',
+        startedFromFirstPage: pageToken === undefined,
+        pagesRetrieved: 1,
+        uniqueIssuesLoaded: issues.length,
+        hasMore: nextPageToken !== undefined,
+        firstCollectedAt: collectedAt,
+        lastCollectedAt: collectedAt,
+      },
     };
   }
 }

@@ -83,3 +83,27 @@
 **Alternatives considered:** A second TypeScript configuration with a custom Forge bundler override.
 
 **Consequences:** Deployment validates the actual Forge packaging path. Run local checks through the package scripts to avoid writing standalone JavaScript beside the source files.
+
+## 2026-11-04 — Preserve field knowledge and visible-page coverage in Jira context
+
+**Context:** The user authorized a local Jira-only increment using the existing scope and dataset. A missing or malformed field must not look explicitly empty, and paginated user-filtered results are not an entire release inventory.
+
+**Decision:** Normalize labels and resolution into typed available/unavailable states, preserving empty arrays and null only when explicitly returned. Keep absent owner data unavailable. Add per-issue Jira evidence and collection time, and report deduplicated visible counts, pages retrieved, continuation status, and the first/latest page collection times. Later duplicate issue IDs replace earlier observations while retaining their own latest collection time. Preserve returned status category without inferring it from a display name.
+
+**Reason:** This exposes the evidence's actual coverage and knowledge boundaries without adding a risk verdict, extra scopes, or persistent storage.
+
+**Alternatives considered:** Defaulting unavailable labels to an empty list, treating missing resolution as unresolved, or labeling exhausted visible pages as every issue in the release.
+
+**Consequences:** Multi-page observations are not an atomic snapshot. Local fixture tests and build/lint checks do not mark the new context UI or Refresh issues behavior live-verified. Deployment requires separate user approval.
+
+## 2026-11-04 — Evaluate one evidence-linked blocker rule over current visible context
+
+**Context:** The user authorized a local Jira-only rule before the full multi-source risk engine, with no readiness verdict, score, additional scopes, or Jira changes.
+
+**Decision:** Put the pure evaluator in `src/shared/risk/openBlockers.ts` with narrow typed findings and per-issue match/no-match/not-evaluated outcomes. The UI derives the report from the currently retrieved, merged issues; no additional resolver, request, cache, or independent risk state is introduced. Deduplicate by rule and issue ID, using the last retrieved observation just as the existing pagination merge does. Require exact case-sensitive `release-blocker` and explicit null resolution for a finding, plus a valid identity, collection time, and canonical issue evidence link. Use the plan's critical severity without score deductions.
+
+**Reason:** This reuses permission-checked context and existing refresh/selection protections. Known labels without the exact label establish no match without needing resolution. Missing/invalid labels, or unavailable/invalid resolution on a labelled issue, stay not evaluated. No status name or category implies resolution. Finding evidence is validated before it is displayed as a finding or navigated from its card.
+
+**Alternatives considered:** Per-page risk reports requiring another merge protocol, inferring unresolved from absent resolution, or creating a full scored release report from one rule.
+
+**Consequences:** Only retrieved visible issues are evaluated; incomplete pages and inaccessible work remain outside the report. Exhausting visible pages does not establish release readiness. The shared pure module can be reused by a future backend engine; it is not a new risk-report API or the full planned `RiskFinding` model. Matching linked blockers, other rules, persistence, and scoring remain out of scope. New rule/UI behavior is locally tested only and requires explicit deployment approval.

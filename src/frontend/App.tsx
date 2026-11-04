@@ -3,6 +3,8 @@ import { router } from '@forge/bridge';
 import { call, errorMessage } from './api';
 import { EmptyState } from './components/EmptyState';
 import { ErrorState } from './components/ErrorState';
+import { IssueContextDetails } from './components/IssueContextDetails';
+import { BlockerFindings } from './components/BlockerFindings';
 import { ReleaseSelector } from './components/ReleaseSelector';
 import { useReleaseContext } from './hooks/useReleaseContext';
 import type { ReleaseOption, ReleaseOptionsPage } from '../shared/types/release';
@@ -129,6 +131,12 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
   const context = useReleaseContext(release);
   const [linkError, setLinkError] = useState('');
   const visibleData = context.data;
+  function openIssue(url: string, key: string) {
+    setLinkError('');
+    void router
+      .open(url)
+      .catch(() => setLinkError(`Could not open ${key}. Open it from Jira's issue search.`));
+  }
   return (
     <section className="panel" aria-label="Release issues" aria-busy={context.loading}>
       <div className="section-heading">
@@ -149,17 +157,40 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
             {visibleData.release.dueDate ? ` · Target date: ${visibleData.release.dueDate}` : ''}
           </p>
           <p className="muted">
-            {visibleData.issues.length} visible issues loaded · Refreshed{' '}
-            {new Date(visibleData.collectedAt).toLocaleString()}
+            {visibleData.coverage.uniqueIssuesLoaded} visible issues loaded ·{' '}
+            {visibleData.coverage.pagesRetrieved}{' '}
+            {visibleData.coverage.pagesRetrieved === 1 ? 'page' : 'pages'} retrieved
+          </p>
+          <p className="muted">
+            First page collected{' '}
+            <time dateTime={visibleData.coverage.firstCollectedAt}>
+              {new Date(visibleData.coverage.firstCollectedAt).toLocaleString()}
+            </time>
+            {' · '}Latest page collected{' '}
+            <time dateTime={visibleData.coverage.lastCollectedAt}>
+              {new Date(visibleData.coverage.lastCollectedAt).toLocaleString()}
+            </time>
+            {' · '}
+            {visibleData.coverage.hasMore
+              ? 'More visible results remain.'
+              : 'Jira reports no more visible results.'}
           </p>
           <p className="scope-note">
             Only work you can access in this project is shown. This issue list does not assess
             release readiness.
           </p>
+          <BlockerFindings context={visibleData} openEvidence={openIssue} />
           {visibleData.issues.length === 0 ? (
-            <EmptyState title="No visible issues in this release">
-              Check that work is assigned to this fix version or epic and that you have permission
-              to view it.
+            <EmptyState
+              title={
+                visibleData.coverage.hasMore
+                  ? 'No visible issues on retrieved pages'
+                  : 'No visible issues in this release'
+              }
+            >
+              {visibleData.coverage.hasMore
+                ? 'Load more issues to continue reading the visible results.'
+                : 'Check that work is assigned to this fix version or epic and that you have permission to view it.'}
             </EmptyState>
           ) : (
             <div className="table-scroll">
@@ -177,30 +208,30 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
                   {visibleData.issues.map((issue) => (
                     <tr key={issue.id}>
                       <td>
-                        <button
-                          className="link"
-                          onClick={() => {
-                            setLinkError('');
-                            void router
-                              .open(issue.url)
-                              .catch(() =>
-                                setLinkError(
-                                  `Could not open ${issue.key}. Open it from Jira's issue search.`,
-                                ),
-                              );
-                          }}
-                        >
+                        <button className="link" onClick={() => openIssue(issue.url, issue.key)}>
                           {issue.key}
                         </button>
                         <span className="issue-type">{issue.type}</span>
                       </td>
-                      <td>{issue.summary}</td>
+                      <td>
+                        {issue.summary}
+                        <IssueContextDetails
+                          issue={issue}
+                          openEvidence={() =>
+                            openIssue(issue.evidence.url, issue.evidence.objectKey)
+                          }
+                        />
+                      </td>
                       <td>
                         <span className="status" data-category={issue.statusCategory}>
                           {issue.status}
                         </span>
                       </td>
-                      <td>{issue.assignee ?? 'Unassigned'}</td>
+                      <td>
+                        {issue.assignee === null
+                          ? 'Unassigned'
+                          : (issue.assignee ?? 'Owner unavailable')}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

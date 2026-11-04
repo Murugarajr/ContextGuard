@@ -65,7 +65,7 @@ export const jiraReader: JiraReader = {
         body: JSON.stringify({
           jql,
           maxResults: 50,
-          fields: ['summary', 'status', 'issuetype', 'assignee', 'updated'],
+          fields: ['summary', 'status', 'issuetype', 'assignee', 'updated', 'labels', 'resolution'],
           ...(nextPageToken ? { nextPageToken } : {}),
         }),
       }),

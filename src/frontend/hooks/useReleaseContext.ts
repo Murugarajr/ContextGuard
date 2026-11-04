@@ -45,18 +45,28 @@ export function useReleaseContext(release: ReleaseSelection | undefined) {
         nextPageToken: data.nextPageToken,
       });
       if (!current?.active) return;
-      setState((previous) => ({
-        key: requestKey,
-        loadingMore: false,
-        data: {
-          ...page,
-          issues: [
-            ...new Map(
-              [...(previous.data?.issues ?? []), ...page.issues].map((issue) => [issue.id, issue]),
-            ).values(),
-          ],
-        },
-      }));
+      setState((previous) => {
+        const issues = [
+          ...new Map(
+            [...(previous.data?.issues ?? []), ...page.issues].map((issue) => [issue.id, issue]),
+          ).values(),
+        ];
+        return {
+          key: requestKey,
+          loadingMore: false,
+          data: {
+            ...page,
+            issues,
+            coverage: {
+              ...page.coverage,
+              startedFromFirstPage: data.coverage.startedFromFirstPage,
+              pagesRetrieved: data.coverage.pagesRetrieved + page.coverage.pagesRetrieved,
+              uniqueIssuesLoaded: issues.length,
+              firstCollectedAt: data.coverage.firstCollectedAt,
+            },
+          },
+        };
+      });
     } catch (error) {
       if (current?.active) setState((previous) => ({ ...previous, error, loadingMore: false }));
     }
