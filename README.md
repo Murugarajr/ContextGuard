@@ -2,7 +2,7 @@
 
 ContextGuard helps delivery leads answer: **Can we release safely, and has anything changed since we agreed to build it?** Work status alone misses changing decisions, dependencies, and missing evidence. The planned product connects those sources into an explained release-confidence report.
 
-This repository currently implements the **local Phase 1 Forge foundation**. Deployment and installation have not been verified. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the phase checklist and verification results.
+This repository currently implements the **Phase 1 Forge foundation**, deployed as version **2.0.0** and installed on **contextguard-dev.atlassian.net** in the Forge development environment. The user manually verified project navigation, page rendering with the Dev badge, and the empty state inside Atlas Payments (PAY). Release selection, live issue retrieval, and independent backend request success remain pending. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the phase checklist and verification results.
 
 Implemented features:
 
@@ -49,9 +49,9 @@ The local Vite server can serve the UI, but Forge bridge resolvers need an insta
 
 Phase 1 requires no application secrets or `.env` values. Authentication belongs in the Forge CLI. Never put an API token in frontend code, `VITE_*` variables, a committed file, or this chat.
 
-The manifest includes a clearly marked **unregistered sentinel app ID**. It is not a deployed app. `forge register` must replace it with the app's real ID before deployment. ContextGuard has its own local Git repository on `main`; ignore rules exclude `.venv`, dependencies, secrets, caches, and build output. No changes were made to the parent repository's existing work.
+The manifest contains ContextGuard's registered app ID, `ec18e41f-f0a3-47ca-82c7-2c149df539f0`, in the **ContextGuard Development** Developer Space. Registration is complete; do not repeat it for this app. ContextGuard has its own local Git repository on `main`; ignore rules exclude `.venv`, dependencies, secrets, caches, and build output. No changes were made to the parent repository's existing work.
 
-The selected installation target is **contextguard-dev.atlassian.net**, and the user has confirmed Forge login. Follow [docs/DEVELOPMENT_SITE.md](docs/DEVELOPMENT_SITE.md) to register the app, validate, deploy, and approve installation. `npm run forge:install` explicitly targets that site; installation has not yet been performed.
+The selected installation target is **contextguard-dev.atlassian.net**. Forge login, registration, validation, development deployment, and the explicitly approved development installation are complete. Forge readback reports the installation as `Up-to-date`, with only `read:jira-work` requested. Follow [docs/DEVELOPMENT_SITE.md](docs/DEVELOPMENT_SITE.md) for the recorded results and remaining actual-site checks. `npm run forge:install` explicitly targets that site and the development environment.
 
 ## API and permission notes
 
@@ -78,12 +78,12 @@ Tests validate behavior using a mocked Jira transport and mocked Forge bridge. T
 
 ## Demo instructions
 
-After approving installation, open ContextGuard within a Jira project. Use a real fix version or epic with linked issues, select it, and verify the table against Jira. Verify refresh, empty releases, and pagination where the dataset permits. The fictional Atlas Payments v4.2 multi-source demo described in the specification is scheduled for later phases; it is not seeded into your site by Phase 1.
+Follow [the manual Phase 1 data guide](docs/PHASE1_MANUAL_DATA.md) to confirm PAY's actual issue types and required fields, then manually create the user-requested unreleased version and two test issues. The assistant does not seed data automatically. Select the release in ContextGuard and compare the issues against Jira. Verify refresh, empty releases, and pagination where the dataset permits. The full Atlas Payments v4.2 multi-source demo described in the specification is scheduled for later phases.
 
 ## Known limitations and roadmap
 
-- Real app registration, deployment, installation, and installed-page checks remain pending. The selected site is `contextguard-dev.atlassian.net`.
-- After login, full Forge lint currently stops at `App does not exist` because the manifest still has its unregistered sentinel ID; local manifest validation passes.
+- Development installation is confirmed on `contextguard-dev.atlassian.net`. The user verified navigation, page rendering, and the empty state in PAY; release selection, live issue retrieval, and independent backend request success remain pending.
+- Forge lint and development deployment pass. Phase 1 acceptance still requires a working installed Jira page.
 - Dependency advisories remain in the Atlassian SDK/tool graph after compatible fixes; counts and scope are recorded in `IMPLEMENTATION_STATUS.md`. Production readiness remains unverified.
 - Deployment-issue selection and recently viewed releases are scheduled after the foundation.
 - The current list includes only accessible work within the current project and the epic's immediate children; it does not recursively enumerate subtasks or cross-project epic children.

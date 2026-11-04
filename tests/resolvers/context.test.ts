@@ -193,6 +193,41 @@ describe('release resolvers', () => {
     });
   });
 
+  it.each(['versions', 'issueTypes', 'search'] as const)(
+    'does not return an empty or partial release list when %s fails',
+    async (source) => {
+      const { jira, listReleases } = setup();
+      vi.mocked(jira[source]).mockRejectedValue(
+        new AppError('UPSTREAM_ERROR', 'Release discovery failed.'),
+      );
+      const result = await listReleases({ context, payload: {} });
+      expect(result).toEqual({
+        ok: false,
+        error: { code: 'UPSTREAM_ERROR', message: 'Release discovery failed.' },
+      });
+      expect(result).not.toHaveProperty('data');
+    },
+  );
+
+  it.each(['version', 'search'] as const)(
+    'does not return empty issues when %s fails for a selected fix version',
+    async (source) => {
+      const { jira, getReleaseIssues } = setup();
+      vi.mocked(jira[source]).mockRejectedValue(
+        new AppError('UPSTREAM_ERROR', 'Issue retrieval failed.'),
+      );
+      const result = await getReleaseIssues({
+        context,
+        payload: { release: { kind: 'version', id: '42' } },
+      });
+      expect(result).toEqual({
+        ok: false,
+        error: { code: 'UPSTREAM_ERROR', message: 'Issue retrieval failed.' },
+      });
+      expect(result).not.toHaveProperty('data');
+    },
+  );
+
   it('sanitises unexpected errors and logs no raw user data', async () => {
     const { jira, listReleases } = setup();
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);

@@ -128,6 +128,38 @@ describe('project page', () => {
     expect(screen.getByText('Access needed')).toBeTruthy();
   });
 
+  it.each(['PERMISSION_DENIED', 'NOT_FOUND', 'RATE_LIMITED', 'UPSTREAM_ERROR'] as const)(
+    'shows a %s release-discovery failure instead of an empty release list',
+    async (code) => {
+      vi.mocked(invoke).mockResolvedValue({
+        ok: false,
+        error: { code, message: 'Release discovery failed.' },
+      });
+      render(<App />);
+      expect((await screen.findByRole('alert')).textContent).toContain('Release discovery failed.');
+      expect(screen.queryByText('No releases found')).toBeNull();
+      expect(screen.queryByLabelText('Release')).toBeNull();
+    },
+  );
+
+  it.each(['PERMISSION_DENIED', 'NOT_FOUND', 'RATE_LIMITED', 'UPSTREAM_ERROR'] as const)(
+    'shows a %s issue-fetch failure instead of an empty issue list',
+    async (code) => {
+      vi.mocked(invoke)
+        .mockResolvedValueOnce(options)
+        .mockResolvedValueOnce({
+          ok: false,
+          error: { code, message: 'Issue retrieval failed.' },
+        });
+      render(<App />);
+      await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+      expect((await screen.findByRole('alert')).textContent).toContain('Issue retrieval failed.');
+      expect(screen.queryByText('No releases found')).toBeNull();
+      expect(screen.queryByText('No visible issues in this release')).toBeNull();
+      expect(screen.queryByRole('table')).toBeNull();
+    },
+  );
+
   it('handles bridge failures and retries the release list', async () => {
     vi.mocked(invoke)
       .mockRejectedValueOnce(new Error('internal secret'))
@@ -135,6 +167,7 @@ describe('project page', () => {
     render(<App />);
     expect(await screen.findByText('Unable to load release context')).toBeTruthy();
     expect(screen.queryByText('internal secret')).toBeNull();
+    expect(screen.queryByText('No releases found')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByLabelText('Release')).toBeTruthy();
   });

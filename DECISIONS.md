@@ -71,3 +71,15 @@
 **Alternatives considered:** Ignoring the audit, using `npm audit fix --force`, or installing a CLI whose Node engine the host does not satisfy.
 
 **Consequences:** Dependency security remains a documented gap before production/MVP sign-off. Local tests, manifest validation, and builds cannot substitute for an authenticated Forge lint or installed-site verification.
+
+## 2026-11-04 — Permit TypeScript emission for Forge packaging
+
+**Context:** The first development deployment passed lint but failed during backend packaging because Forge's TypeScript loader inherited `noEmit: true` from the root configuration.
+
+**Decision:** Enable emission in the root TypeScript configuration. Keep `tsc --noEmit` in the `typecheck` script, and use Vite for the frontend build.
+
+**Reason:** Forge's backend bundler needs JavaScript output from TypeScript, while local type checks only need diagnostics.
+
+**Alternatives considered:** A second TypeScript configuration with a custom Forge bundler override.
+
+**Consequences:** Deployment validates the actual Forge packaging path. Run local checks through the package scripts to avoid writing standalone JavaScript beside the source files.

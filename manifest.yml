@@ -20,6 +20,4 @@ app:
     name: nodejs24.x
     memoryMB: 256
     architecture: arm64
-  # TODO: `npm run forge:register` replaces this unregistered sentinel with a real app ID.
-  # Deployment is not possible until registration and authentication are complete.
-  id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
+  id: ari:cloud:ecosystem::app/ec18e41f-f0a3-47ca-82c7-2c149df539f0
