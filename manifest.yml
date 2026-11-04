@@ -1,0 +1,25 @@
+modules:
+  jira:projectPage:
+    - key: contextguard-project-page
+      resource: frontend
+      resolver:
+        function: resolver
+      title: ContextGuard
+      layout: native
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: frontend
+    path: static/frontend/build
+permissions:
+  scopes:
+    - read:jira-work
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  # TODO: `npm run forge:register` replaces this unregistered sentinel with a real app ID.
+  # Deployment is not possible until registration and authentication are complete.
+  id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000

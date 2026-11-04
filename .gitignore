@@ -1,0 +1,12 @@
+node_modules/
+.venv/
+.cache/
+.env
+.env.*
+!.env.example
+static/frontend/build/
+coverage/
+test-results/
+.forge/
+.DS_Store
+*.log

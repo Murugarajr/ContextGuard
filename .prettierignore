@@ -1,0 +1,8 @@
+node_modules
+.venv
+.cache
+static/frontend/build
+coverage
+package-lock.json
+docs/implementation_plan.md
+docs/codex_implementation_prompt.md

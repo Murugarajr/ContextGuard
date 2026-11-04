@@ -1,0 +1,73 @@
+# Architecture and implementation decisions
+
+## 2026-11-03 — Complete the local foundation before cloud setup
+
+**Context:** The repository contained only specifications and a Python `.venv`. The user has no Atlassian development site and explicitly requested local implementation, tests, and build before authentication or installation approval.
+
+**Decision:** Implement Phase 1 locally and leave registration, deployment, installation, and actual-site checks incomplete. Include a clearly marked sentinel app ID until authenticated `forge register contextguard` replaces it.
+
+**Reason:** A real app ID and site cannot be invented. The prompt requires each phase to be verified before moving on.
+
+**Alternatives considered:** Generating a fake app registration, claiming deployment from local tests, or starting later phases without passing the phase gate.
+
+**Consequences:** Local source/build verification can finish now; Phase 1 acceptance remains pending cloud verification. Later-phase files are added when implemented, rather than as empty scaffolding.
+
+## 2026-11-03 — Use npm locally with the existing Python environment activated
+
+**Context:** The user requested `.venv` for new packages; the required Forge stack is Node.js/TypeScript.
+
+**Decision:** Activate `.venv` for installation commands and install JavaScript dependencies in project-local `node_modules` with a lockfile. No Python dependencies or global packages are needed. Pin a host-compatible Forge CLI 14.2.0 while documenting the current CLI's newer Node requirement.
+
+**Reason:** Python virtual environments do not manage JavaScript modules. Local npm installation isolates the required toolchain without changing the global environment.
+
+**Alternatives considered:** Global Forge CLI installation or adding an unnecessary Python service.
+
+**Consequences:** Use npm scripts or `npm exec forge` from this directory. Cloud setup may require updating Node and the CLI to meet the latest documented requirements.
+
+## 2026-11-03 — Restrict Phase 1 reads to the current project and user
+
+**Context:** A client can modify request payloads; linked releases and issues may span projects or contain restricted data.
+
+**Decision:** Validate the Forge-context project, Browse Projects access, release-project membership, and numeric IDs. Use only `api.asUser()`. Query fix versions or the epic root plus immediate children, always constrained to the project, with explicit pagination.
+
+**Reason:** This provides a small, testable foundation with no elevated data access or silent truncation. Issue security continues to be enforced by Jira.
+
+**Alternatives considered:** `asApp()` requests, arbitrary frontend JQL, a hard-coded epic custom field/name, or unbounded recursive collection.
+
+**Consequences:** Hierarchy level identifies epics independent of translated type names. Cross-project children, recursive descendants, and deployment-issue selection need explicit later work. The UI discloses the visible scope and does not infer release safety.
+
+## 2026-11-03 — Follow the authoritative plan when risk-phase details differ
+
+**Context:** The prompt calls stale requirements a fifth Phase 3 rule while the authoritative plan lists decision drift among its five MVP checks. Its sample score also disagrees with its itemised deductions.
+
+**Decision:** Track stale requirements in Phase 3 and decision drift in Phase 4, ensuring the final MVP contains both. Compute scores from the stated formula and deductions rather than copying the inconsistent example score.
+
+**Reason:** This satisfies the phase ordering while preserving the plan's intended MVP and transparent scoring.
+
+**Alternatives considered:** Dropping drift or duplicating an unsupported score of 68.
+
+**Consequences:** These rules remain unimplemented until their phases; tests will use calculated expected scores.
+
+## 2026-11-03 — Isolate ContextGuard source control
+
+**Context:** The projects directory has an existing parent Git repository with unrelated modified and untracked work. Phase 1 requires Git configuration.
+
+**Decision:** Initialise a separate local Git repository inside ContextGuard on `main`, with app-specific ignore rules. Do not change the parent repository's existing work or configure a remote without a selected destination.
+
+**Reason:** This makes ContextGuard reviewable independently and avoids staging unrelated projects.
+
+**Alternatives considered:** Relying on the parent repository or staging the whole workspace.
+
+**Consequences:** A remote and GitHub publication remain pending. The existing specification files stay intact.
+
+## 2026-11-03 — Upgrade the test runner and record unresolved vendor advisories
+
+**Context:** The installed dependency graph reported security advisories, including the original Vitest worker dependency. Forge CLI 15 requires a newer Node patch than the host, and npm's proposed forced fixes also include breaking Atlassian SDK/tool downgrades.
+
+**Decision:** Apply compatible `npm audit fix`, explicitly upgrade to Node-compatible Vitest 5.1.0, rerun checks, and record remaining audit findings. Keep the host-compatible Forge CLI for local work and document the supported Node/CLI update for cloud setup. Do not force broad vendor downgrades or introduce unverified transitive overrides.
+
+**Reason:** This removes the test-runner advisories while preserving a testable foundation and accurately disclosing unresolved dependency risk.
+
+**Alternatives considered:** Ignoring the audit, using `npm audit fix --force`, or installing a CLI whose Node engine the host does not satisfy.
+
+**Consequences:** Dependency security remains a documented gap before production/MVP sign-off. Local tests, manifest validation, and builds cannot substitute for an authenticated Forge lint or installed-site verification.

@@ -1,0 +1,52 @@
+{
+  "name": "contextguard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Release and decision confidence for Jira delivery teams",
+  "engines": {
+    "node": ">=22.12.0 <23 || >=24 <25"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "npm run typecheck && vite build",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm run lint && npm run format:check && npm run test && npm run build",
+    "forge:lint": "forge lint",
+    "forge:register": "forge register contextguard",
+    "forge:deploy": "npm run build && forge deploy --environment development",
+    "forge:install": "forge install --environment development --product jira --site contextguard-dev.atlassian.net"
+  },
+  "dependencies": {
+    "@atlaskit/css-reset": "^8.4.8",
+    "@atlaskit/tokens": "^20.9.0",
+    "@forge/api": "^8.4.0",
+    "@forge/bridge": "^7.2.1",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@forge/cli": "^15.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.8",
+    "@types/node": "^24.19.2",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^5.2.0",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "jsdom": "^26.1.0",
+    "prettier": "^3.9.10",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.72.1",
+    "vite": "^7.3.7",
+    "vitest": "^5.1.0"
+  }
+}
