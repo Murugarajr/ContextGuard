@@ -1,12 +1,47 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeJiraIssue } from '../../src/backend/collectors/jira.normalization';
 import { issue } from '../fixtures/jira';
+import { document, pageUrl, textLink } from '../fixtures/descriptions';
 
 const collectedAt = '2026-11-04T12:00:00.000Z';
 const normalize = (fields: Record<string, unknown>) =>
   normalizeJiraIssue({ ...issue, fields: { ...issue.fields, ...fields } }, collectedAt);
 
 describe('Jira issue context normalization', () => {
+  it('collects description evidence with the normalized issue identity and successful-read timestamp', () => {
+    const result = normalize({ description: document(textLink(pageUrl('123'))) });
+    expect(result.descriptionReferences).toMatchObject({
+      state: 'available',
+      extraction: 'complete',
+      source: {
+        type: 'jira-description',
+        issueId: '101',
+        issueKey: 'PAY-1',
+        issueUrl: '/browse/PAY-1',
+        collectedAt,
+      },
+      references: [
+        {
+          pageId: '123',
+          relationship: 'references',
+          basis: 'hyperlink-in-collected-description',
+          source: { collectedAt, issueKey: 'PAY-1' },
+        },
+      ],
+    });
+    expect(normalize({}).descriptionReferences).toEqual({
+      state: 'unavailable',
+      reason: 'missing',
+    });
+    expect(normalize({ description: null }).descriptionReferences).toMatchObject({
+      state: 'available',
+      references: [],
+    });
+    expect(normalize({ description: 'invalid' }).descriptionReferences).toEqual({
+      state: 'unavailable',
+      reason: 'malformed',
+    });
+  });
   it('preserves known labels and resolution, identity, status category, owner, and evidence', () => {
     const result = normalize({
       labels: ['release-blocker', 'payments'],

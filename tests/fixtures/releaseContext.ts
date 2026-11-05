@@ -11,6 +11,7 @@ export const blockerIssue: ReleaseIssue = {
   url: '/browse/PAY-1',
   labels: { state: 'available', value: ['release-blocker'] },
   resolution: { state: 'available', value: null },
+  descriptionReferences: { state: 'unavailable', reason: 'missing' },
   evidence: { source: 'jira', type: 'jira-issue', objectKey: 'PAY-1', url: '/browse/PAY-1' },
   collectedAt: '2026-11-04T12:00:00.000Z',
 };

@@ -3,6 +3,7 @@ import { JiraReleaseCollector } from '../../src/backend/collectors/jira.collecto
 import { createContextHandlers } from '../../src/backend/resolvers/context.resolver';
 import { AppError } from '../../src/backend/utils/errors';
 import { makeJira, issue } from '../fixtures/jira';
+import { document, pageUrl, textLink } from '../fixtures/descriptions';
 
 const context = { accountId: 'user-1', extension: { project: { id: '100' } } };
 const setup = () => {
@@ -37,6 +38,8 @@ describe('release resolvers', () => {
             assignee: { displayName: 'Fixture Owner' },
             labels: [],
             resolution: null,
+            // Synthetic description evidence; not a claim about the live PAY issues.
+            description: index === 0 ? document(textLink(pageUrl('123'))) : null,
           },
         }),
       ),
@@ -57,6 +60,12 @@ describe('release resolvers', () => {
           assignee: 'Fixture Owner',
           labels: { state: 'available', value: [] },
           resolution: { state: 'available', value: null },
+          descriptionReferences: {
+            state: 'available',
+            extraction: 'complete',
+            source: { issueKey: `PAY-${index}`, collectedAt: expect.any(String) },
+            references: index === 1 ? [{ pageId: '123', relationship: 'references' }] : [],
+          },
           evidence: { source: 'jira', objectKey: `PAY-${index}`, url: `/browse/PAY-${index}` },
           collectedAt: expect.any(String),
         })),

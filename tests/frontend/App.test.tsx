@@ -6,10 +6,19 @@ import { invoke, router } from '@forge/bridge';
 import App from '../../src/frontend/App';
 import type { ReleaseIssuesPage } from '../../src/shared/types/release';
 import { blockerContext, blockerIssue } from '../fixtures/releaseContext';
+import {
+  document as adfDocument,
+  pageUrl,
+  referencesFor,
+  textLink,
+} from '../fixtures/descriptions';
 
 vi.mock('@forge/bridge', () => ({
   invoke: vi.fn(),
   router: { open: vi.fn().mockResolvedValue(undefined) },
+  view: {
+    getContext: vi.fn().mockResolvedValue({ siteUrl: 'https://contextguard-dev.atlassian.net' }),
+  },
 }));
 
 const release = { kind: 'version' as const, id: '42', title: 'Payments 4.2', status: 'Unreleased' };
@@ -31,6 +40,7 @@ const issues = {
         url: '/browse/PAY-1',
         labels: { state: 'available', value: [] },
         resolution: { state: 'available', value: null },
+        descriptionReferences: { state: 'unavailable', reason: 'missing' },
         evidence: { source: 'jira', type: 'jira-issue', objectKey: 'PAY-1', url: '/browse/PAY-1' },
         collectedAt: '2026-11-03T12:00:00Z',
       },
@@ -54,6 +64,197 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('project page', () => {
+  it('replaces description references on pagination and refresh, and clears them when selecting another release', async () => {
+    const first = referencesFor(adfDocument(textLink(pageUrl('123')), textLink(pageUrl('456'))));
+    const refreshed = referencesFor(adfDocument(textLink(pageUrl('789'))));
+    const withDescription = (
+      descriptionReferences: ReleaseIssuesPage['issues'][number]['descriptionReferences'],
+    ) => ({
+      ...blockerContext,
+      issues: [{ ...blockerIssue, descriptionReferences }],
+    });
+    vi.mocked(invoke)
+      .mockResolvedValueOnce({ ok: true, data: { releases: [blockerContext.release, release] } })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          ...withDescription(first),
+          nextPageToken: 'next',
+          coverage: { ...blockerContext.coverage, hasMore: true },
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: withDescription({ state: 'unavailable', reason: 'missing' }),
+      })
+      .mockResolvedValueOnce({ ok: true, data: withDescription(refreshed) })
+      .mockResolvedValueOnce(issues);
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:10000');
+    await userEvent.click(await screen.findByText('Context details for PAY-1'));
+    await userEvent.selectOptions(screen.getByLabelText('Select a reference for PAY-1'), '456');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Open referenced page 456 from PAY-1' }),
+    );
+    expect(router.open).toHaveBeenCalledWith('/wiki/pages/viewpage.action?pageId=456');
+    await userEvent.click(screen.getByRole('button', { name: 'Load more issues' }));
+    await screen.findByText(/Description unavailable: Jira did not return the field/);
+    expect(screen.queryByRole('button', { name: /Open referenced page/ })).toBeNull();
+    expect(screen.queryByLabelText('Select a reference for PAY-1')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Unresolved release blocker: PAY-1' })).toBeTruthy();
+    expect(screen.getByText(/2 pages retrieved/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh issues' }));
+    await userEvent.click(await screen.findByText('Context details for PAY-1'));
+    expect(
+      await screen.findByRole('button', { name: 'Open referenced page 789 from PAY-1' }),
+    ).toBeTruthy();
+    expect(screen.queryByText('/wiki/pages/viewpage.action?pageId=456')).toBeNull();
+    expect(screen.getByText(/1 page retrieved/)).toBeTruthy();
+    await userEvent.selectOptions(screen.getByLabelText('Release'), 'version:42');
+    await screen.findByText('Verify receipt');
+    expect(screen.queryByText('/wiki/pages/viewpage.action?pageId=789')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Unresolved release blocker: PAY-1' })).toBeNull();
+  });
+
+  it('keeps reference timestamps unchanged and labels prior partial evidence when the next page fails', async () => {
+    const descriptionReferences = referencesFor(adfDocument(textLink(pageUrl('123'))));
+    vi.mocked(invoke)
+      .mockResolvedValueOnce(options)
+      .mockResolvedValueOnce({
+        ...issues,
+        data: {
+          ...issues.data,
+          issues: [{ ...issues.data.issues[0], descriptionReferences }],
+          nextPageToken: 'next',
+          coverage: { ...issues.data.coverage, hasMore: true },
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'UPSTREAM_ERROR', message: 'Next page failed.' },
+      });
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+    await userEvent.click(await screen.findByText('Context details for PAY-1'));
+    const previousTimes = [...document.querySelectorAll('time')].map((time) => time.dateTime);
+    await userEvent.click(screen.getByRole('button', { name: 'Load more issues' }));
+    await screen.findByRole('alert');
+    expect(screen.getByText(/Showing previously collected partial evidence/)).toBeTruthy();
+    expect([...document.querySelectorAll('time')].map((time) => time.dateTime)).toEqual(
+      previousTimes,
+    );
+    expect(
+      screen.getByRole('button', { name: 'Open referenced page 123 from PAY-1' }),
+    ).toBeTruthy();
+    expect(screen.getByText(/More visible results remain/)).toBeTruthy();
+  });
+
+  it('replaces a displayed finding with not-evaluated when a later page has unavailable evidence', async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce({ ok: true, data: { releases: [blockerContext.release] } })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          ...blockerContext,
+          nextPageToken: 'next',
+          coverage: { ...blockerContext.coverage, hasMore: true },
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          ...blockerContext,
+          issues: [{ ...blockerIssue, labels: { state: 'unavailable', reason: 'missing' } }],
+        },
+      });
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:10000');
+    await screen.findByRole('heading', { name: 'Unresolved release blocker: PAY-1' });
+    await userEvent.click(screen.getByRole('button', { name: 'Load more issues' }));
+    expect(await screen.findByText('Blocker check not evaluated')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Unresolved release blocker: PAY-1' })).toBeNull();
+    expect(
+      screen.getByText('0 evaluated · 1 not evaluated · 1 retrieved visible issues'),
+    ).toBeTruthy();
+    expect(screen.queryByText('No matching blockers in evaluated issues')).toBeNull();
+    await userEvent.click(screen.getByText('Context details for PAY-1'));
+    expect(screen.getByText('Labels unavailable')).toBeTruthy();
+  });
+
+  it('removes a displayed finding when a full refresh returns unavailable resolution evidence', async () => {
+    vi.mocked(invoke)
+      .mockResolvedValueOnce({ ok: true, data: { releases: [blockerContext.release] } })
+      .mockResolvedValueOnce({ ok: true, data: blockerContext })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          ...blockerContext,
+          issues: [{ ...blockerIssue, resolution: { state: 'unavailable', reason: 'malformed' } }],
+        },
+      });
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:10000');
+    await screen.findByRole('heading', { name: 'Unresolved release blocker: PAY-1' });
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh issues' }));
+    expect(await screen.findByText('Blocker check not evaluated')).toBeTruthy();
+    expect(
+      screen.getByText('0 evaluated · 1 not evaluated · 1 retrieved visible issues'),
+    ).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Unresolved release blocker: PAY-1' })).toBeNull();
+    expect(screen.queryByText('No matching blockers in evaluated issues')).toBeNull();
+  });
+
+  it.each(['UPSTREAM_ERROR', 'RATE_LIMITED', 'bridge'])(
+    'failed refresh (%s) displays neither prior evidence nor a new collection time, and recovers',
+    async (code) => {
+      let rejectRefresh!: (error: unknown) => void;
+      const pending = new Promise((_, reject) => {
+        rejectRefresh = reject;
+      });
+      const newTime = '2026-11-04T16:30:00.000Z';
+      vi.mocked(invoke)
+        .mockResolvedValueOnce({ ok: true, data: { releases: [blockerContext.release] } })
+        .mockResolvedValueOnce({ ok: true, data: blockerContext })
+        .mockImplementationOnce(() =>
+          code === 'bridge'
+            ? (pending as ReturnType<typeof invoke>)
+            : (pending.catch(() => ({
+                ok: false,
+                error: { code, message: 'Refresh failed.' },
+              })) as ReturnType<typeof invoke>),
+        )
+        .mockResolvedValueOnce({
+          ok: true,
+          data: {
+            ...blockerContext,
+            collectedAt: newTime,
+            coverage: {
+              ...blockerContext.coverage,
+              firstCollectedAt: newTime,
+              lastCollectedAt: newTime,
+            },
+            issues: [{ ...blockerIssue, collectedAt: newTime }],
+          },
+        });
+      render(<App />);
+      await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:10000');
+      await screen.findByRole('heading', { name: 'Unresolved release blocker: PAY-1' });
+      await userEvent.click(screen.getByRole('button', { name: 'Refresh issues' }));
+      expect(screen.queryByRole('table')).toBeNull();
+      expect(document.querySelectorAll('time')).toHaveLength(0);
+      await act(async () => rejectRefresh(new Error('network failure')));
+      await screen.findByRole('alert');
+      expect(screen.queryByRole('region', { name: 'Release blocker check' })).toBeNull();
+      expect(document.querySelectorAll('time')).toHaveLength(0);
+      expect(screen.queryByText('No matching blockers in evaluated issues')).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await screen.findByRole('heading', { name: 'Unresolved release blocker: PAY-1' });
+      expect(
+        [...document.querySelectorAll('time')].every((time) => time.dateTime === newTime),
+      ).toBe(true);
+    },
+  );
+
   it('refresh hides old findings and updates from the new evidence; access failures never become clear results', async () => {
     let finishRefresh!: (value: unknown) => void;
     const pending = new Promise((resolve) => {

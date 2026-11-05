@@ -11,6 +11,7 @@ export type JiraIssueData = {
     /** Jira JSON is untrusted; normalize before exposing field knowledge. */
     labels?: unknown;
     resolution?: unknown;
+    description?: unknown;
   };
 };
 

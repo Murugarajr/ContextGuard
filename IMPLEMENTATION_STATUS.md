@@ -4,6 +4,91 @@ Updated: 2026-11-04. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Local description-reference increment — 2026-11-04
+
+**Implemented, locally checked, and deployed after explicit approval as development 2.3.0. All new reference functionality remains live-unverified.** The user's manual 2.2.0 Refresh issues success and PAY-1 blocker evidence-link navigation confirmations below are preserved; deployment does not broaden them or establish comprehensive validation.
+
+Reliability work was performed first. New App tests prove that previously displayed findings are removed and replaced by not-evaluated when later duplicate-page labels or refreshed resolution become unavailable. Non-permission refresh failures (upstream, rate limit, bridge rejection) hide old evidence and timestamps, surface errors, and recover through a fresh collection. New hook tests cover same-release overlapping refresh successes/failures, a superseded initial response, and late pagination responses after a newer refresh succeeds or fails. The initial reliability cases passed against the existing request lifecycle; no request-generation defect was exposed. Those guards remain unchanged. Failed-page UI copy now explicitly identifies retained evidence as previously collected/partial; failed full collection also explains that no evidence is displayed. Failed requests do not advance collection time.
+
+The existing invoking-user Jira enhanced search now additionally collects **description**, preserving all current fields and project/release/access checks. A bounded structural ADF extractor supports text link marks and URL inline cards. It retains literal **references / hyperlink-in-collected-description** semantics, source issue/evidence/time, and deduplicated target candidates with per-occurrence original hyperlink, source path, and optional source-authored text. Only validated same-site Confluence page forms are navigable; site context is a UI presentation/navigation check, never backend authorization. No linked content is fetched or classified.
+
+Existing issue details now show reference count/selection, source/target, relationship basis, occurrence count, collection time, uncollected target content/unverified classification and access, extraction limits, and partial/excluded-link states. Missing/malformed descriptions remain distinct from successful zero-reference collection. **Unsupported links alone do not make collection fail or traversal partial.** Limits are **1,000 document elements** (including marks), nesting depth **24**, and **200 hyperlink occurrences**. Partial extraction retains known evidence and limits counts to inspected content. Collection time explicitly does not guarantee Jira index freshness.
+
+Changed files for this increment:
+
+- Backend: `src/backend/collectors/jira.client.ts`, `jira.normalization.ts`, `jira.types.ts`.
+- Shared: `src/shared/types/release.ts`, new `src/shared/types/description.ts`, new `src/shared/context/descriptionReferences.ts`.
+- UI: `src/frontend/App.tsx`, `components/IssueContextDetails.tsx`, new `components/DescriptionReferences.tsx`, `styles/global.css`.
+- Tests/fixtures: `tests/frontend/App.test.tsx`, new `DescriptionReferences.test.tsx` and `useReleaseContext.test.tsx`; `tests/resolvers/context.test.ts`, `jira.client.test.ts`, `jira.normalization.test.ts`, new `descriptionReferences.test.ts`; `tests/fixtures/releaseContext.ts` and new `descriptions.ts`.
+- Documentation: this status, `README.md`, `DECISIONS.md`, and [updated coverage/scope report](docs/CONTEXT_COVERAGE_AND_NEXT_INCREMENT.md). The pre-existing landing support draft remains unsubmitted; neither original specification was modified.
+
+Actual checks with Node **24.22.2**, npm **11.19.1**, local Forge CLI **15.0.0**, and `.venv` activated:
+
+| Check                                             | Result                                                                                                                                                     |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run test`                                    | **Pass: 216 tests across 10 files**, 79 more than the 137-test baseline; Jira/bridge calls mocked                                                          |
+| `npm run lint`                                    | Pass; zero warnings                                                                                                                                        |
+| `npm run typecheck`                               | Pass separately and within build                                                                                                                           |
+| `npm run build`                                   | Pass; TypeScript and Vite, 254 modules transformed                                                                                                         |
+| `npm run forge:lint -- --environment development` | Pass: **No issues found**, exit 0. Initial sandbox Keychain failure; approved read-only rerun used the existing login. No authentication/permission change |
+| `npm run format:check` / `git diff --check`       | Pass; all matched files use Prettier style and the tracked diff has no whitespace errors                                                                   |
+
+**Remaining local gaps:** longer cursor cycles, changing page membership/permissions, exhaustive race scheduling, timeout/cancellation, age/expiry/invalidation policy, and search-index reconciliation. Multi-page data is not atomic; last retrieved duplicates replace prior observations without Jira content-version comparison. The ADF extractor is bounded and structural, not a complete schema validator. These tests do not complete all reliability verification.
+
+**Remaining live gaps:** raw API field parity, missing required evidence, multi-page retrieval, refresh failure/stale-evidence handling, and **all new description/reference behavior and navigation**. No suitable reference in PAY is assumed or created. Prior 2.2.0 evidence remains only the initial single-page blocker happy path, including manually confirmed refresh success and PAY-1 blocker evidence navigation; target page access/content/classification is not verified. No broader rules, confidence score, decision drift, Confluence collector, Bitbucket, Teamwork Graph, Rovo, or MCP is live-verified.
+
+No dependencies, scopes, manifest, installation, Jira data, demo content, storage, LLMs, Confluence fetching, subscriptions, or permissions changed. Local implementation was followed by only the explicitly approved existing-development deployment recorded below.
+
+Exact **development-only deployment approved and executed on 2026-11-04**:
+
+```sh
+cd /Users/ohm/Documents/projects/sbox/ContextGuard
+source /Users/ohm/.nvm/nvm.sh
+nvm use 24
+source .venv/bin/activate
+npm run forge:deploy
+```
+
+The existing script built and ran `forge deploy --environment development` for the existing app `ec18e41f-f0a3-47ca-82c7-2c149df539f0`, used by the existing installation on `contextguard-dev.atlassian.net`. No staging/production, install/upgrade, scope change, or data write command was run.
+
+### Description-reference deployment receipt — development 2.3.0
+
+- Actual CLI result: **Deployed contextguard to the development environment**; resulting Forge app version **2.3.0**, command exit code **0**. The version is taken from the receipt, not inferred from package metadata or predicted.
+- Node **24.22.2**, npm **11.19.1**, project-local Forge CLI **15.0.0**; `.venv` activated. The approved command ran with network and existing Keychain access.
+- TypeScript and Vite build passed, **254 modules transformed**. Forge deployment lint reported **No issues found**. Packaging, upload, manifest validation, and environment deployment completed.
+- No unexpected permission, installation, or configuration change was requested. Only `read:jira-work` remains declared. No dependency, app install/upgrade, Jira content, Confluence content-fetching/classification, staging, or production change occurred.
+- The **216 local tests across 10 files** recorded above are fixture verification from implementation; this deployment reran build/TypeScript and Forge lint, not the test suite or live integration checks. No assistant live Jira/browser/API verification was performed. Browser surface inventory returned no connected apps or browsers.
+- **All new reference rendering, evidence states, selection, source/target navigation, and expanded reliability behavior remain live-unverified until actual observations are reported.** Prior 2.2.0 observations remain version-specific historical evidence. Raw API parity, missing evidence, multi-page retrieval, refresh failure/stale handling, longer cursor-cycle and changing-page gaps remain open as described above.
+- Status/README/coverage-report deployment summaries updated; documentation formatting and `git diff --check` passed. The manifest and package files have no changes from Git HEAD. The landing support draft remains unsubmitted. Stopped before any test-data changes.
+
+### Read-only browser checklist for development 2.3.0 — not yet performed
+
+1. Open ContextGuard using the working PAY project navigation/direct URL and confirm the Dev badge. Select **Atlas Payments v4.2**. Check PAY-1/PAY-2 summaries, status/owner and issue counts. With unchanged evidence, expect exactly one critical unresolved blocker for **PAY-1** and **PAY-2** as an evaluated nonmatch; no readiness verdict or score.
+2. Click **View blocker evidence for PAY-1** and confirm the correct Jira issue; separately check PAY-2's Jira evidence navigation. Record exactly which controls were tested. Prior 2.2.0 navigation does not establish a 2.3.0 result.
+3. Return to ContextGuard and click **Refresh issues**. Confirm loading/replacement, a successful collection time and the expected finding/control. Record any error rather than calling it a successful refresh. Collection time is retrieval time, not proof of Jira index freshness.
+4. Expand each issue's existing context details and inspect **Description references**. Record the actual state: successful zero-supported-reference collection, missing description, malformed evidence, partial extraction, unsupported-link exclusions, or unavailable site context. Do not manufacture missing/partial cases or change permissions/data; only observed states become live-verified. Unsupported links alone must not imply collection failure.
+5. If an existing supported reference is present, check source issue, target URL/page ID, **references**, **This hyperlink appears in the collected issue description**, and collection time. If several exist, confirm total count and selection of each. Inspect extraction limits/partial coverage and retain visible-issue pagination scope. Check the explicit **Target content was not collected; target classification is unverified. Page access is not verified** disclaimer. Rendering does not verify target existence, classification, content, access, or navigation.
+
+### Suitable existing reference and conditional manual test-data proposal
+
+**Read-only inspection result — user's subsequent report:** PAY-1: **none**; PAY-2: **none**. Neither description contains a matching Confluence hyperlink or URL inline card. The user confirmed that no descriptions were edited and no links were added. This establishes the reported existing-data baseline only; it does not verify ContextGuard's description collection, extraction, or no-reference rendering. No raw field parity, explicit null/empty/missing distinction, or target page is inferred from this report.
+
+**No-reference app baseline: pending.** Development **2.3.0** deployment is already complete; no repeat deployment was run in response to this report. Browser inventory again returned no connected apps/browsers, so the assistant cannot independently inspect the installed app. Before any test-data change, the user is asked to select Atlas Payments v4.2, click Refresh issues, expand PAY-1/PAY-2 details, and report each Description references message/count and the finding/control result. For successfully collected descriptions without supported links, the expected display is **0 supported references in inspected description content** and **No supported Confluence references in this collected description**. Missing/malformed/site-context/error states must be reported as such, not recorded as a successful known-empty baseline. Expect the unchanged-data blocker/control result only if their required evidence is collected successfully: one critical PAY-1 finding, PAY-2 evaluated/nonmatching. No branch becomes live-verified until the actual app observation is supplied.
+
+Browser-readable description endpoints, not executed by the assistant: `https://contextguard-dev.atlassian.net/rest/api/3/issue/PAY-1?fields=description` and the same path with `PAY-2`. Use the existing signed-in browser; do not use the saved API token. Inspect existing descriptions or app-rendered references without modifying them. No Confluence API request is proposed.
+
+**Positive-test proposal preparation — awaiting a confirmed real URL and the app baseline:** neither issue currently provides a suitable reference on the user's report. The smallest proposed change remains **PAY-1's Description only**: append a single paragraph containing **Context reference**, linked through Jira's hyperlink control to **one real existing same-site Confluence page URL supplied/confirmed by the user**. Retain every existing description paragraph and all other fields, especially the exact **release-blocker** label, resolution, fix version, assignee and priority; leave **PAY-2 unchanged as the no-reference control**. Do not create a page or classify its content. Repository URLs used by extraction tests are fixtures, not confirmed existing pages, and are not candidate live test targets.
+
+The exact URL is not known. A pending question requests the copied full URL of a confirmed existing page. Do not invent a URL/page ID, substitute a fixture, ask approval for a placeholder, or fetch Confluence content to fill this gap. Once the URL and no-reference app baseline are reported, present the exact appended paragraph/hyperlink for separate approval; do not replace or assume the existing description is empty. No edit, cleanup, or test-data change has been executed or authorized by deployment approval or the read-only inspection report.
+
+## Documentation and planning review — 2026-11-04 (before this implementation)
+
+- Landing-route investigation closed as **“Navigation workaround verified; root/default-home redirect unresolved.”** [Support draft](docs/ATLASSIAN_SUPPORT_LANDING_REDIRECT.md) retained, not submitted. Historical bug reports are related references only, not a confirmed diagnosis. No service-management space, group membership, app removal, subscription, permission, homepage, PAY data, or Forge installation change was made.
+- Reconfirmed the existing 2.2.0 manual record below: refresh success at displayed collection time **04/11/2026, 16:22:57** retained one critical PAY-1 finding; **View blocker evidence for PAY-1** opened the correct issue. Positive finding/content rendering is live-verified on the user's report and PAY-2 is the live-observed nonmatching control. Only the initial single-page happy path is complete; the user's repeated confirmation does not extend verification to other scenarios.
+- Reviewed current source/tests again against all four gap areas. Latest existing local run: **137 pass across 7 files**, all Jira/bridge calls mocked; no runtime or test changes since that run. Raw API field parity, missing required evidence, multi-page retrieval, and refresh failure/stale-evidence handling remain **unverified live**. The detailed report identifies existing fixture coverage and specific missing regressions separately.
+- [Gap report and next feature proposal](docs/CONTEXT_COVERAGE_AND_NEXT_INCREMENT.md): recommended one selected same-site Confluence reference from a retrieved Jira issue's description, with explicit **references** semantics, source evidence, collection time, and unavailable/partial states, under existing `read:jira-work`. The relationship proves only that a hyperlink occurs in collected Jira evidence; target decision/requirement classification and any stronger relationship remain unverified. This was a smaller explicit-link prerequisite to the roadmap's full Confluence/drift phases. It was proposed only at that review; subsequent implementation and approved development 2.3.0 deployment are recorded above. New functionality remains live-unverified.
+- Documentation/planning only. Current deployment remains development **2.2.0**; no code, test, dependency, manifest, deployment, installation, or Jira content changes were made during this review.
+
 ## Resume verification — 2026-11-04
 
 - Confirmed commit `e933b40` (`feat: first commit`) includes the explicit `contextguard-dev.atlassian.net` installation target in the package script and documentation. The working tree was clean at the start of this verification.
@@ -31,7 +116,7 @@ Status: **success path manually verified** on development **2.2.0**, based on th
 - [x] Handle loading, empty, error, and permission-denied states.
 - [x] Pass automated checks and local manifest validation.
 - [x] Pass full Forge lint (no issues found).
-- [x] Deploy to the Forge development environment (foundation 2.0.0, context-details 2.1.0, current blocker-rule deployment 2.2.0).
+- [x] Deploy to the Forge development environment (foundation 2.0.0, context-details 2.1.0, blocker-rule 2.2.0, current description-reference build 2.3.0).
 - [x] Install on `contextguard-dev.atlassian.net` in the Forge development environment with only `read:jira-work`, after explicit user approval.
 - [x] Verify project navigation in Atlas Payments (PAY), based on the user's manual browser report.
 - [x] Verify ContextGuard page rendering with the Dev badge, based on the user's manual browser report.
@@ -61,13 +146,13 @@ From the project directory with `source .venv/bin/activate`:
 | Check                                                                                 | Result                                                                                                                                                                                           |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Foundation `npm run check` (before context-details increment)                         | Pass: ESLint with zero warnings, Prettier, 43 tests, TypeScript, and frontend build                                                                                                              |
-| Latest local test run                                                                 | 137 passing tests across 7 files on Vitest 5.1.0; includes the local blocker rule/UI and existing regressions                                                                                    |
+| Latest local test run                                                                 | 216 passing tests across 10 files on Vitest 5.1.0; includes undeployed description references and expanded reliability regressions; all mocked                                                   |
 | Installed `@forge/manifest` local validator                                           | Pass: `success: true`, no errors                                                                                                                                                                 |
 | Root package/lockfile metadata comparison                                             | Pass                                                                                                                                                                                             |
 | Frontend asset scan for Forge credential variable names and backend `api.asUser` code | No matches                                                                                                                                                                                       |
 | `npm run forge:lint -- --environment development`                                     | Pass: no issues found                                                                                                                                                                            |
 | App registration                                                                      | Complete: real ID in manifest; ContextGuard Development Developer Space                                                                                                                          |
-| `npm run forge:deploy`                                                                | Pass: development version 2.2.0, exit 0; initial single-page blocker-rule happy path live-verified by user; broader scenarios remain unverified live                                             |
+| `npm run forge:deploy`                                                                | Pass: current development version 2.3.0, exit 0; new functionality live-unverified. Prior 2.2.0 initial single-page blocker happy path verified by user                                          |
 | `npm run forge:install`                                                               | Pass: installed in Jira on `contextguard-dev.atlassian.net`, development environment                                                                                                             |
 | `npm exec forge -- install list --json`                                               | Pass: development, major version 2 (Latest), status Up-to-date                                                                                                                                   |
 | Project navigation / ContextGuard page / empty-state rendering                        | Verified by the user's manual browser report in Atlas Payments (PAY), with the Dev badge visible                                                                                                 |
@@ -319,6 +404,7 @@ This update changes documentation only. No code, deployment, scopes, installatio
 
 ## Phase 2 — Context collection
 
+- [x] Implement and locally check the approved description-reference slice under existing `read:jira-work`: literal source-description hyperlinks, typed evidence/coverage, compact details/selection, and reliability regressions. Approved development deployment **2.3.0** complete; **new functionality remains live-unverified**.
 - [x] Implement and locally verify the authorized Jira-only labels/resolution/evidence/coverage increment (97 tests); deployed to development as 2.1.0 after explicit approval.
 - [x] Live-verify the reported 2.1.0 UI observations: PAY summaries, expanded details, No labels, Unresolved, issue-specific evidence links, collection timestamps, status, and owner rendering.
 - [x] Live-verify reported 2.2.0 baseline UI: version loads, two visible issues, one page, no more visible results, No labels/Unresolved, evidence links/timestamps rendering, two evaluated/nonmatching issues, and no verdict/score.

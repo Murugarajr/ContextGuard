@@ -206,6 +206,22 @@ td:first-child {
   margin: 0 0 8px;
   overflow-wrap: anywhere;
 }
+.description-references {
+  border-top: 1px solid var(--ds-border, #dcdfe4);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+.description-references h3 {
+  font-size: 13px;
+  margin: 0;
+}
+.description-references .muted {
+  font-size: 12px;
+}
+.reference-url {
+  display: block;
+  overflow-wrap: anywhere;
+}
 .blocker-findings {
   margin-top: 20px;
   padding-top: 16px;

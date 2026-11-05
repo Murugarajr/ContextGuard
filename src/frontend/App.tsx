@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { router } from '@forge/bridge';
+import { router, view } from '@forge/bridge';
 import { call, errorMessage } from './api';
 import { EmptyState } from './components/EmptyState';
 import { ErrorState } from './components/ErrorState';
@@ -130,12 +130,27 @@ function ProjectPage({ refreshList }: { refreshList: () => void }) {
 function ReleaseIssues({ release }: { release: ReleaseOption }) {
   const context = useReleaseContext(release);
   const [linkError, setLinkError] = useState('');
+  const [siteUrl, setSiteUrl] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    void view
+      .getContext()
+      .then((value) => {
+        if (active) setSiteUrl(value.siteUrl);
+      })
+      .catch(() => {
+        if (active) setSiteUrl(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   const visibleData = context.data;
   function openIssue(url: string, key: string) {
     setLinkError('');
     void router
       .open(url)
-      .catch(() => setLinkError(`Could not open ${key}. Open it from Jira's issue search.`));
+      .catch(() => setLinkError(`Could not open ${key}. Try opening it directly.`));
   }
   return (
     <section className="panel" aria-label="Release issues" aria-busy={context.loading}>
@@ -150,8 +165,17 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
       </div>
       {context.loading && <p role="status">Loading release issues…</p>}
       {context.error != null && <ErrorState error={context.error} retry={context.refresh} />}
+      {context.error != null && !visibleData && (
+        <p>No issue evidence is displayed for this failed collection attempt.</p>
+      )}
       {visibleData && (
         <>
+          {context.error != null && (
+            <p className="scope-note">
+              Showing previously collected partial evidence. The latest attempt to load more issues
+              failed; collection times reflect successful reads only.
+            </p>
+          )}
           <p className="muted">
             {visibleData.release.status}
             {visibleData.release.dueDate ? ` · Target date: ${visibleData.release.dueDate}` : ''}
@@ -177,7 +201,8 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
           </p>
           <p className="scope-note">
             Only work you can access in this project is shown. This issue list does not assess
-            release readiness.
+            release readiness. Collection time records retrieval time; Jira search may lag recent
+            edits.
           </p>
           <BlockerFindings context={visibleData} openEvidence={openIssue} />
           {visibleData.issues.length === 0 ? (
@@ -220,6 +245,8 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
                           openEvidence={() =>
                             openIssue(issue.evidence.url, issue.evidence.objectKey)
                           }
+                          openLink={openIssue}
+                          siteUrl={siteUrl}
                         />
                       </td>
                       <td>

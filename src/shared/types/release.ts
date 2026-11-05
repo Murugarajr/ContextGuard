@@ -1,4 +1,6 @@
-/** Jira-only context types. Other sources and a risk verdict are not represented. */
+import type { DescriptionReferences } from './description';
+
+/** Jira-only context types. Target content and a release verdict are not represented. */
 export type ReleaseKind = 'version' | 'epic';
 
 export type ReleaseSelection = { kind: ReleaseKind; id: string };
@@ -22,6 +24,7 @@ export type ReleaseIssue = {
   url: string;
   labels: ContextField<string[]>;
   resolution: ContextField<JiraResolution | null>;
+  descriptionReferences: DescriptionReferences;
   evidence: { source: 'jira'; type: 'jira-issue'; objectKey: string; url: string };
   collectedAt: string;
 };

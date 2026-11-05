@@ -1,5 +1,15 @@
 # Architecture and implementation decisions
 
+## 2026-11-04 — Represent explicit description hyperlinks without collecting targets
+
+**Context:** The user authorized a local Jira-only description-reference slice after reliability regressions, with no new scopes, target fetching, storage, LLMs, data edits, or deployment. A hyperlink does not establish a decision/requirement classification or approval.
+
+**Decision:** Add only `description` to the existing invoking-user enhanced search. Use a bounded structural ADF extractor for text link marks and URL inline cards, retaining source issue/evidence/time and original hyperlink/path/text per occurrence. Recognize explicit page-ID URL forms only. Before UI navigation, scope absolute candidates to `view.getContext().siteUrl`, merge relative/same-origin duplicates per source issue and page ID, and normalize navigation. UI site context is never backend authorization. Keep references inside existing issue details with total count and transient selection, literal **references** semantics, and uncollected/unverified target disclaimers.
+
+**Reason:** This provides an evidence-bound issue-to-source edge without implying target access, content, classification, stronger relationships or readiness. Missing/malformed evidence stays distinct from a successful empty collection. Unsupported links alone are exclusions, not failed collection or partial traversal. Structural fragments, unknown nodes and traversal limits make extraction partial; preserve usable references and inspected-only counts. Bound inspection to 1,000 elements, depth 24 and 200 hyperlink occurrences, and disclose those limits and Jira index-freshness uncertainty.
+
+**Consequences:** No remote-link or Confluence API calls, title/approval inference, graph, persistent selection or snapshots. Full ADF schema validation, long cursor cycles and changing-page behavior remain gaps. Existing request-generation guards passed new local races; failed continuation now explicitly labels retained previous evidence. Local tests do not establish live coverage; development deployment requires separate approval. Actual Confluence reads need a later approved access design.
+
 ## 2026-11-03 — Complete the local foundation before cloud setup
 
 **Context:** The repository contained only specifications and a Python `.venv`. The user has no Atlassian development site and explicitly requested local implementation, tests, and build before authentication or installation approval.

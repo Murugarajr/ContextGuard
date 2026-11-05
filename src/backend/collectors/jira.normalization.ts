@@ -1,6 +1,7 @@
 import type { ContextField, JiraResolution, ReleaseIssue } from '../../shared/types/release';
 import { AppError } from '../utils/errors';
 import type { JiraIssueData } from './jira.types';
+import { collectDescriptionReferences } from '../../shared/context/descriptionReferences';
 
 const object = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -50,6 +51,13 @@ export function normalizeJiraIssue(issue: JiraIssueData, collectedAt: string): R
     url,
     labels: labels(fields),
     resolution: resolution(fields),
+    descriptionReferences: collectDescriptionReferences(fields, {
+      type: 'jira-description',
+      issueId: issue.id,
+      issueKey: issue.key,
+      issueUrl: url,
+      collectedAt,
+    }),
     evidence: { source: 'jira', type: 'jira-issue', objectKey: issue.key, url },
     collectedAt,
   };

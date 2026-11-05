@@ -39,7 +39,16 @@ describe('Jira transport', () => {
       jql: 'project = 100 AND fixVersion = 42',
       maxResults: 50,
       nextPageToken: 'next',
-      fields: ['summary', 'status', 'issuetype', 'assignee', 'updated', 'labels', 'resolution'],
+      fields: [
+        'summary',
+        'status',
+        'issuetype',
+        'assignee',
+        'updated',
+        'labels',
+        'resolution',
+        'description',
+      ],
     });
   });
 
