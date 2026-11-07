@@ -1,5 +1,17 @@
 # Architecture and implementation decisions
 
+## 2026-11-07 — Extend Jira evidence and shared context without granting new source access
+
+**Context:** The user authorized sequential Phase 2 implementation and testing, with prior scope/installation/deployment approval boundaries still in force. Current Jira evidence supports a safe first increment; the other sources and storage need separate access design.
+
+**Decision:** Extend the existing invoking-user enhanced search with reporter, issue links, parent/subtasks, fix versions and comment fields. Normalize these into a typed optional `jiraContext` so older fixtures/observations remain explicitly unavailable rather than fabricated empty results. Preserve returned link direction/type and source evidence/time; do not classify links as blockers or dependencies. Add bounded plain description/comment text extraction and inspect only the first explicit ADF “Acceptance criteria” heading as a documented criteria source. Absence in that section is not absence across custom fields or other sources. Do not guess a custom-field ID, infer approval or fetch linked targets.
+
+**Evidence boundaries:** Limit text to 20,000 characters, 1,000 elements and depth 24; inspect at most 100 items per returned list. Comment text shares an additional 20,000-character budget per issue so many long comments cannot each consume the full text limit. Preserve usable partial evidence and disclose omitted/uninspected content. Comments are the returned page, with visible total/continuation or unknown coverage, not a complete conversation. Participants are only returned assignee/reporter/comment authors, deduplicated by account identity rather than display name. Do not return emails/raw profile objects. Null descriptions are explicitly empty; invalid/null comment bodies remain unavailable. Invalid calendar dates are not valid activity timestamps.
+
+**Shared model/UI:** Define Phase 2 contracts and a pure assembler over normalized source observations; keep source unavailable/denied/error/partial states and successful collection times distinct. The grouped view uses current merged Jira observations. Other-source fixtures test model/UI behavior without becoming runtime fallback data. Claim/finding contracts do not implement extraction, new rules, scores, approval, classification or readiness.
+
+**Consequences:** Existing release/project access checks, label blocker evaluation and request-generation guards remain intact. The local increment is tested but undeployed/live-unverified. The concrete Confluence read-scope/compatibility proposal is in [PHASE2_ACCESS_PROPOSAL.md](docs/PHASE2_ACCESS_PROPOSAL.md); it has not been applied. No non-Jira collector, snapshot write, dependency change, scope, installation, deployment, new demo data or Jira/Confluence edit is introduced. Full comments/history, custom-field mapping, longer cursor cycles/changing-page behavior and full multi-source integration remain unimplemented or unverified as recorded in status.
+
 ## 2026-11-04 — Represent explicit description hyperlinks without collecting targets
 
 **Context:** The user authorized a local Jira-only description-reference slice after reliability regressions, with no new scopes, target fetching, storage, LLMs, data edits, or deployment. A hyperlink does not establish a decision/requirement classification or approval.

@@ -12,6 +12,12 @@ export type JiraIssueData = {
     labels?: unknown;
     resolution?: unknown;
     description?: unknown;
+    reporter?: unknown;
+    issuelinks?: unknown;
+    parent?: unknown;
+    subtasks?: unknown;
+    fixVersions?: unknown;
+    comment?: unknown;
   };
 };
 
@@ -28,7 +34,7 @@ export type SearchPage = { issues: JiraIssueData[]; isLast?: boolean; nextPageTo
 
 /** Transport boundary makes user permission and pagination behavior testable without Forge. */
 export interface JiraReader {
-  project(id: string): Promise<{ id: string; key: string }>;
+  project(id: string): Promise<{ id: string; key: string; self?: string }>;
   permissions(
     id: string,
   ): Promise<{ permissions: { BROWSE_PROJECTS?: { havePermission: boolean } } }>;

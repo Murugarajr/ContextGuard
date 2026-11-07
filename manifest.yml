@@ -15,7 +15,13 @@ resources:
 permissions:
   scopes:
     - read:jira-work
+    - read:page:confluence
 app:
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
   runtime:
     name: nodejs24.x
     memoryMB: 256

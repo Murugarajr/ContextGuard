@@ -273,3 +273,21 @@ td:first-child {
     padding: 10px 8px;
   }
 }
+.evidence-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.jira-evidence {
+  margin-block: 0.75rem;
+}
+
+.context-map {
+  margin-block: 1rem;
+  padding-block: 0.75rem;
+  border-block: 1px solid var(--ds-border, #dfe1e6);
+}
+.context-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

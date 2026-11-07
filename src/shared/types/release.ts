@@ -1,4 +1,5 @@
 import type { DescriptionReferences } from './description';
+import type { JiraIssueContext } from './jiraContext';
 
 /** Jira-only context types. Target content and a release verdict are not represented. */
 export type ReleaseKind = 'version' | 'epic';
@@ -25,6 +26,8 @@ export type ReleaseIssue = {
   labels: ContextField<string[]>;
   resolution: ContextField<JiraResolution | null>;
   descriptionReferences: DescriptionReferences;
+  /** Older fixture/snapshot values may omit this; omission means unavailable, never empty. */
+  jiraContext?: JiraIssueContext;
   evidence: { source: 'jira'; type: 'jira-issue'; objectKey: string; url: string };
   collectedAt: string;
 };

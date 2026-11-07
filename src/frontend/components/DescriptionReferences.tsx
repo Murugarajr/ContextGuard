@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import type { ReleaseSelection } from '../../shared/types/release';
+import { ConfluencePageDetails } from './ConfluencePageDetails';
 import {
   DESCRIPTION_LIMITS,
   scopeDescriptionReferences,
@@ -12,9 +14,10 @@ type Props = {
   evidence: ReferenceEvidence;
   siteUrl?: string;
   openLink: (url: string, label: string) => void;
+  release?: ReleaseSelection;
 };
 
-export function DescriptionReferences({ evidence, siteUrl, openLink }: Props) {
+export function DescriptionReferences({ evidence, siteUrl, openLink, release }: Props) {
   const scoped = scopeDescriptionReferences(evidence, siteUrl);
   if (scoped.state === 'unavailable')
     return (
@@ -51,18 +54,25 @@ export function DescriptionReferences({ evidence, siteUrl, openLink }: Props) {
       </div>
     );
   // Candidate changes reset the transient selection; no removed selection can reappear later.
-  const selectionKey = JSON.stringify(
-    scoped.references.map((ref) => [ref.pageId, ref.source.issueId, ref.source.collectedAt]),
+  const selectionKey = JSON.stringify(scoped.references);
+  return (
+    <ReferenceSelection
+      key={selectionKey}
+      collection={scoped}
+      openLink={openLink}
+      release={release}
+    />
   );
-  return <ReferenceSelection key={selectionKey} collection={scoped} openLink={openLink} />;
 }
 
 function ReferenceSelection({
   collection,
   openLink,
+  release,
 }: {
   collection: CollectedDescriptionReferences;
   openLink: Props['openLink'];
+  release: Props['release'];
 }) {
   const [selectedId, setSelectedId] = useState('');
   const references = collection.references;
@@ -147,10 +157,14 @@ function ReferenceSelection({
           </>
         )}
       </dl>
-      <p>
-        Target content was not collected; target classification is unverified. Page access is not
-        verified.
-      </p>
+      {selected && release ? (
+        <ConfluencePageDetails release={release} reference={selected} />
+      ) : (
+        <p>
+          Target content was not collected; target classification is unverified. Page access is not
+          verified.
+        </p>
+      )}
       <p className="muted">Collection time does not guarantee Jira index freshness.</p>
     </section>
   );

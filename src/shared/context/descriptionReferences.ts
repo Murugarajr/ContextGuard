@@ -224,7 +224,8 @@ export function collectDescriptionReferences(
   return result;
 }
 
-/** UI presentation/navigation scoping only; never used to authorize a backend request. */
+/** Filters against the supplied origin. Backend callers must supply a trusted server origin
+ * and freshly authorized Jira evidence; frontend scoping alone never authorizes collection. */
 export function scopeDescriptionReferences(
   collection: DescriptionReferences,
   siteUrl: unknown,

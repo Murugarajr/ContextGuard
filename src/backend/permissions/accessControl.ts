@@ -13,7 +13,7 @@ export function projectFromContext(value: unknown): string {
   return numericId(project.id);
 }
 
-export async function assertProjectAccess(jira: JiraReader, projectId: string): Promise<void> {
+export async function assertProjectAccess(jira: JiraReader, projectId: string) {
   const permissions = await jira.permissions(projectId);
   if (!permissions.permissions.BROWSE_PROJECTS?.havePermission) {
     throw new AppError(
@@ -25,4 +25,5 @@ export async function assertProjectAccess(jira: JiraReader, projectId: string): 
   if (project.id !== projectId) {
     throw new AppError('PERMISSION_DENIED', 'The project could not be verified.');
   }
+  return project;
 }

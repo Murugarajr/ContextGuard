@@ -1,4 +1,29 @@
 import type { ReleaseIssue } from './release';
+import type { EvidenceLink } from './evidence';
+
+/** General Phase 3 contract; defining it does not enable additional rules or scoring. */
+export type RiskFinding = {
+  id: string;
+  ruleId: string;
+  type:
+    | 'blocker'
+    | 'decision-drift'
+    | 'missing-review'
+    | 'dependency'
+    | 'ownership'
+    | 'test-gap'
+    | 'stale-requirement'
+    | 'acceptance-criteria'
+    | 'incident-follow-up';
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  title: string;
+  explanation: string;
+  evidence: EvidenceLink[];
+  affectedObjects: string[];
+  recommendedAction: string;
+  scoreImpact: number;
+  detectedAt: string;
+};
 
 export type BlockerFinding = {
   id: string;

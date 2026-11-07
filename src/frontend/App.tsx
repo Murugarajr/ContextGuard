@@ -7,6 +7,8 @@ import { IssueContextDetails } from './components/IssueContextDetails';
 import { BlockerFindings } from './components/BlockerFindings';
 import { ReleaseSelector } from './components/ReleaseSelector';
 import { useReleaseContext } from './hooks/useReleaseContext';
+import { ContextMap } from './components/ContextMap';
+import { assembleReleaseContext } from '../shared/context/releaseContext';
 import type { ReleaseOption, ReleaseOptionsPage } from '../shared/types/release';
 
 export default function App() {
@@ -205,6 +207,7 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
             edits.
           </p>
           <BlockerFindings context={visibleData} openEvidence={openIssue} />
+          <ContextMap context={assembleReleaseContext(visibleData)} openLink={openIssue} />
           {visibleData.issues.length === 0 ? (
             <EmptyState
               title={
@@ -247,6 +250,7 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
                           }
                           openLink={openIssue}
                           siteUrl={siteUrl}
+                          release={release}
                         />
                       </td>
                       <td>

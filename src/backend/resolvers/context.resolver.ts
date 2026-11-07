@@ -1,16 +1,41 @@
 import type { JiraReleaseCollector } from '../collectors/jira.collector';
 import { projectFromContext } from '../permissions/accessControl';
-import { cursor, offset, record, selection } from '../utils/validation';
+import { cursor, offset, record, selection, numericId } from '../utils/validation';
 import { safely } from '../utils/errors';
 import { AppError } from '../utils/errors';
+import { ConfluenceCollector, unavailableConfluence } from '../collectors/confluence.collector';
 
 function optionalBoolean(value: unknown): boolean | undefined {
   if (value === undefined || typeof value === 'boolean') return value;
   throw new AppError('INVALID_INPUT', 'The pagination request is invalid.');
 }
 
-export function createContextHandlers(collector: JiraReleaseCollector) {
+export function createContextHandlers(
+  collector: JiraReleaseCollector,
+  confluence?: ConfluenceCollector,
+) {
   return {
+    getConfluencePage: (request: { payload: unknown; context: unknown }) =>
+      safely(async () => {
+        const projectId = projectFromContext(request.context);
+        const input = record(request.payload);
+        const pageId = numericId(input.pageId);
+        const verified = await collector.reference(
+          projectId,
+          selection(input.release),
+          numericId(input.issueId),
+          pageId,
+        );
+        if (verified.state === 'site-unavailable')
+          return unavailableConfluence(pageId, 'site-unavailable');
+        if (!confluence)
+          throw new AppError('UPSTREAM_ERROR', 'Confluence collection is unavailable.');
+        return confluence.collect(
+          verified.reference,
+          verified.origin,
+          record(request.context).cloudId,
+        );
+      }),
     listReleases: (request: { payload: unknown; context: unknown }) =>
       safely(async () => {
         const projectId = projectFromContext(request.context);

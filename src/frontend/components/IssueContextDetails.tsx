@@ -1,16 +1,19 @@
-import type { ReleaseIssue } from '../../shared/types/release';
+import type { ReleaseIssue, ReleaseSelection } from '../../shared/types/release';
 import { DescriptionReferences } from './DescriptionReferences';
+import { JiraEvidenceDetails } from './JiraEvidenceDetails';
 
 export function IssueContextDetails({
   issue,
   openEvidence,
   openLink,
   siteUrl,
+  release,
 }: {
   issue: ReleaseIssue;
   openEvidence: () => void;
   openLink: (url: string, label: string) => void;
   siteUrl?: string;
+  release?: ReleaseSelection;
 }) {
   return (
     <details className="issue-context">
@@ -43,10 +46,12 @@ export function IssueContextDetails({
           <time dateTime={issue.collectedAt}>{new Date(issue.collectedAt).toLocaleString()}</time>
         </dd>
       </dl>
+      <JiraEvidenceDetails context={issue.jiraContext} openLink={openLink} />
       <DescriptionReferences
         evidence={issue.descriptionReferences}
         siteUrl={siteUrl}
         openLink={openLink}
+        release={release}
       />
     </details>
   );

@@ -13,6 +13,8 @@ import {
   textLink,
 } from '../fixtures/descriptions';
 
+vi.mock('@forge/bridge', () => ({ invoke: vi.fn() }));
+
 afterEach(cleanup);
 
 describe('description reference details', () => {

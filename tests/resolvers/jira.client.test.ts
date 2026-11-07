@@ -48,6 +48,13 @@ describe('Jira transport', () => {
         'labels',
         'resolution',
         'description',
+        'reporter',
+        'issuelinks',
+        'parent',
+        'subtasks',
+        'fixVersions',
+        'comment',
+        'project',
       ],
     });
   });

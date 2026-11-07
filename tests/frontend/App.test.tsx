@@ -6,6 +6,7 @@ import { invoke, router } from '@forge/bridge';
 import App from '../../src/frontend/App';
 import type { ReleaseIssuesPage } from '../../src/shared/types/release';
 import { blockerContext, blockerIssue } from '../fixtures/releaseContext';
+import { normalizeJiraContext } from '../../src/backend/collectors/jira.issueContext';
 import {
   document as adfDocument,
   pageUrl,
@@ -64,6 +65,61 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('project page', () => {
+  it('replaces extended Jira evidence on refresh while preserving the blocker rule', async () => {
+    const fields = {
+      issuelinks: [
+        {
+          id: '30',
+          type: {
+            id: '10',
+            name: 'Custom relationship',
+            inward: 'receives from',
+            outward: 'supplies to',
+          },
+          outwardIssue: { id: '200', key: 'OTHER-1' },
+        },
+      ],
+      description: adfDocument({ type: 'text', text: 'Old Jira context evidence' }),
+    };
+    const first = {
+      ...blockerContext,
+      release,
+      issues: [
+        {
+          ...blockerIssue,
+          jiraContext: normalizeJiraContext(fields, 'PAY-1', blockerIssue.collectedAt),
+        },
+      ],
+    };
+    const laterTime = '2026-11-07T13:00:00.000Z';
+    const next = {
+      ...first,
+      collectedAt: laterTime,
+      issues: [
+        {
+          ...blockerIssue,
+          collectedAt: laterTime,
+          jiraContext: normalizeJiraContext({}, 'PAY-1', laterTime),
+        },
+      ],
+      coverage: { ...first.coverage, firstCollectedAt: laterTime, lastCollectedAt: laterTime },
+    };
+    vi.mocked(invoke)
+      .mockResolvedValueOnce(options)
+      .mockResolvedValueOnce({ ok: true, data: first })
+      .mockResolvedValueOnce({ ok: true, data: next });
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+    expect(await screen.findByText('Old Jira context evidence')).toBeTruthy();
+    expect(screen.getByText('OTHER-1')).toBeTruthy();
+    expect(screen.getByText('Unresolved release blocker: PAY-1')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh issues' }));
+    expect(await screen.findByText('Description unavailable (missing).')).toBeTruthy();
+    expect(screen.queryByText('Old Jira context evidence')).toBeNull();
+    expect(screen.queryByText('OTHER-1')).toBeNull();
+    expect(screen.getByText('Unresolved release blocker: PAY-1')).toBeTruthy();
+  });
+
   it('replaces description references on pagination and refresh, and clears them when selecting another release', async () => {
     const first = referencesFor(adfDocument(textLink(pageUrl('123')), textLink(pageUrl('456'))));
     const refreshed = referencesFor(adfDocument(textLink(pageUrl('789'))));

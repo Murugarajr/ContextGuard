@@ -15,6 +15,8 @@ Implemented features:
 - Unresolved-blocker check (development 2.2.0; initial single-page happy path live-verified): exact `release-blocker` label plus explicitly null resolution, with critical severity, evidence, collection time, and a recommended action. Unknown evidence is not evaluated in locally tested branches. Findings cover retrieved visible issues only and provide no readiness verdict or score; broader live cases remain unverified.
 - Description references (development 2.3.0; no-reference baseline and one-reference rendering happy path live-observed; navigation/selection and other branches unverified): explicit supported ADF hyperlinks to same-site Confluence page URLs, with source evidence/time, deduplicated provenance, selectable references and known-empty/unavailable/partial states. The relationship means only that a hyperlink appears in the collected description; target content is not fetched and classification/access remain unverified. Unsupported links are excluded without implying collection failure. Extraction limits: 1,000 document elements, depth 24, 200 hyperlink occurrences.
 - Expanded local reliability coverage for unavailable-evidence replacement, overlapping same-release refreshes, failed refresh recovery, and late pagination. Failed continuation explicitly labels retained previous partial evidence. Longer cursor cycles and changing-page scenarios remain open gaps.
+- **Local Phase 2 work, not deployed:** bounded reporter/participant, issue-link direction/type, parent/subtask, fix-version, description-text, explicit criteria-section and comment-preview evidence. Missing/malformed/partial states remain explicit; links do not imply blocker/dependency readiness and a missing description heading does not prove absent criteria elsewhere.
+- **Local Phase 2 work, not deployed:** shared multi-source contracts and pure release-context assembly, plus a compact grouped Jira context map. Other sources are explicitly unavailable at runtime. Their collectors and persistence are not implemented. See [current progress](IMPLEMENTATION_STATUS.md#phase-2-local-implementation-progress--2026-11-07) and the [next-source access proposal](docs/PHASE2_ACCESS_PROPOSAL.md).
 
 ## Architecture
 
@@ -59,13 +61,14 @@ The selected installation target is **contextguard-dev.atlassian.net**. Forge lo
 
 ## API and permission notes
 
-- The only app scope requested is `read:jira-work`.
+- Installed development **2.3.0** retains only `read:jira-work`. The approved local manifest also declares **read:page:confluence**, with Jira required and Confluence optional; it has not been deployed or consented to.
 - Jira API calls run on the backend with `api.asUser()`; issue security and app-access controls remain enforced by Jira.
 - The resolver derives the project from its Forge invocation context, checks Browse Projects permission, and validates the selected version/epic belongs to that project before searching.
 - IDs are strictly validated before JQL interpolation. All searches explicitly constrain the project. User-provided JQL and arbitrary URLs are not accepted.
 - The enhanced [`POST /rest/api/3/search/jql`](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/) endpoint uses `nextPageToken`; project versions use offset pagination.
-- Search fields include the existing `labels`/`resolution` and locally added `description`. Explicit empty labels and null resolution remain distinct from unavailable/malformed fields. No completion/readiness inference uses display names. Coverage counts retrieved, deduplicated visible issues only; multi-page results are an observation window, not an atomic snapshot or project/release total. Collection times record retrieval and do not guarantee Jira index freshness.
-- Description extraction makes no additional API request. Forge site context scopes UI target navigation only; backend authorization remains unchanged. Opening a reference uses normal browser access; it does not verify target content or a decision/requirement relationship.
+- The deployed search fields include `labels`, `resolution` and `description`. The **undeployed Phase 2** search additionally selects `reporter`, `issuelinks`, `parent`, `subtasks`, `fixVersions`, `comment` and `project`. The project field supports backend validation before selected-page collection. Explicit empty labels and null resolution remain distinct from unavailable/malformed fields. No completion/readiness inference uses display names. Coverage counts retrieved, deduplicated visible issues only; multi-page results are an observation window, not an atomic snapshot or project/release total. Collection times record retrieval and do not guarantee Jira index freshness.
+- The local extended context inspects at most 100 items per returned list and description/comment text up to 20,000 characters, 1,000 elements and depth 24. Comment text shares a 20,000-character budget per issue. Comment coverage and unsupported/malformed fragments remain explicit. Only the first explicit ADF “Acceptance criteria” heading is inspected as a criteria source; no custom-field ID, missing-criteria risk or approval is inferred. Person evidence omits email/profile blobs.
+- Description extraction makes no additional API request. Opening a reference uses normal browser access and does not verify its content or relationship. The **undeployed** selected-page slice adds a separate explicit **Collect selected page** action. Its backend revalidates project/release/issue/reference evidence and derives the origin from Jira's authenticated project response; frontend site context is not authorization. Confluence requests use `api.asUser()` and only the three approved page/versions/labels routes. See [selected-page behavior, bounds and evidence states](docs/CONFLUENCE_SELECTED_PAGE.md). No decision/requirement classification or release conclusion is inferred.
 - Epic types are discovered through hierarchy level 1 using the documented, currently experimental [project issue-types endpoint](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-types/). Epic selection includes the root and its immediate children in this project.
 - Raw Jira error bodies, tokens, and customer content are not returned in errors or logs. Phase 1 performs no Jira writes or persistent caching.
 
@@ -80,7 +83,9 @@ npm run build         # Relative frontend assets -> static/frontend/build
 npm run forge:lint    # Forge manifest / API scope checks; CLI setup may be required
 ```
 
-Tests validate behavior using a mocked Jira transport and mocked Forge bridge. They do not prove a deployed Forge integration. The actual-site checklist is in [docs/DEVELOPMENT_SITE.md](docs/DEVELOPMENT_SITE.md).
+Tests validate behavior using mocked Jira/Confluence transports and a mocked Forge bridge. They do not prove a deployed Forge integration. The actual-site checklist is in [docs/DEVELOPMENT_SITE.md](docs/DEVELOPMENT_SITE.md).
+
+The 2026-11-07 Phase 2 work includes bounded Jira context/map evidence and on-demand selected Confluence page collection. Current results and any default-run instability are recorded in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). The earlier 242-test investigation is concluded for now with its original failure unexplained; its evidence is preserved. The installed development build remains **2.3.0**; new functionality is undeployed/live-unverified. No dependency or manifest change was made during the selected-page implementation. Forge's **MAJOR_VERSION_RULE remains unapproved**; Forge lint is not marked fully passed.
 
 ## Demo instructions
 
@@ -93,7 +98,7 @@ The minimal dataset already exists and was verified by the user: version **Atlas
 - Deployment-issue selection and recently viewed releases are scheduled after the foundation.
 - The current list includes only accessible work within the current project and the epic's immediate children; it does not recursively enumerate subtasks or cross-project epic children.
 - No release verdict or confidence score is computed from this partial context.
-- Confluence content collection, Bitbucket, Teamwork Graph, storage snapshots, additional deterministic risks, decision drift, Rovo actions, MCP tools, and checklist writes belong to Phases 2–8.
+- Selected-page Confluence collection is implemented locally; broader orchestration/context-map integration and decision semantics remain pending. Bitbucket, Teamwork Graph, storage snapshots, additional deterministic risks, decision drift, Rovo actions, MCP tools, and checklist writes remain later work.
 - Third-party API availability and scopes will be verified against current documentation when their phase begins.
 
 Authoritative product requirements: [implementation plan](docs/implementation_plan.md) and [implementation prompt](docs/codex_implementation_prompt.md). Trade-offs are recorded in [DECISIONS.md](DECISIONS.md).
