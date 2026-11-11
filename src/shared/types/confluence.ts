@@ -7,6 +7,7 @@ export type ConfluenceFailure = {
   reason:
     | 'not-connected'
     | 'site-unavailable'
+    | 'site-lookup-failed'
     | 'authentication-required'
     | 'request-not-allowed'
     | 'not-found-or-inaccessible'

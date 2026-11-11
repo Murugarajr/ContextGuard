@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import type { JiraIssueData, JiraReader } from '../../src/backend/collectors/jira.types';
+import { siteUrl } from './descriptions';
 
 export const issue: JiraIssueData = {
   id: '101',
@@ -17,6 +18,7 @@ export const issue: JiraIssueData = {
 export function makeJira(): JiraReader {
   return {
     project: vi.fn().mockResolvedValue({ id: '100', key: 'PAY' }),
+    serverInfo: vi.fn().mockResolvedValue({ baseUrl: siteUrl }),
     permissions: vi
       .fn()
       .mockResolvedValue({ permissions: { BROWSE_PROJECTS: { havePermission: true } } }),

@@ -34,6 +34,34 @@ describe('selected Confluence page details UI', () => {
     );
     expect(globalThis.document.querySelector('time')).toBeNull();
   });
+  it('renders an explicit site metadata lookup failure with attempt time and no collection time', async () => {
+    const fixture = await collectionFixture();
+    const attemptedAt = '2026-11-07T23:37:54.000Z';
+    vi.mocked(invoke).mockResolvedValue({
+      ok: true,
+      data: {
+        ...fixture,
+        reference: null,
+        page: { state: 'unavailable', reason: 'site-lookup-failed', attemptedAt },
+        labels: { state: 'not-requested' },
+        versions: { state: 'not-requested' },
+      },
+    });
+    render(<ConfluencePageDetails release={release} reference={reference} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Collect selected page' }));
+    expect(
+      await screen.findByText(
+        /unavailable: The trusted Jira site metadata lookup failed; Confluence was not requested\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(/No successful collection time is reported/)).toBeTruthy();
+    expect(globalThis.document.querySelector(`time[datetime="${attemptedAt}"]`)).toBeTruthy();
+    expect(globalThis.document.querySelector(`time[datetime="${confluenceTime}"]`)).toBeNull();
+    expect(screen.queryByText('Page response collected')).toBeNull();
+    expect(screen.queryByText(/Reference revalidated/)).toBeNull();
+    expect(screen.getAllByText('Not requested.')).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
   it('collects only on click, renders empty metadata and literal provenance, and never renders HTML', async () => {
     const result = await collectionFixture();
     if (result.page.state !== 'available') throw new Error('Fixture failed');

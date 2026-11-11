@@ -70,6 +70,17 @@ describe('Jira transport', () => {
     const json = vi.fn().mockResolvedValue({ token: 'secret' });
     requestJira.mockResolvedValue({ ok: false, status, json });
     await expect(jiraReader.project('100')).rejects.toMatchObject({ code });
+    await expect(jiraReader.serverInfo()).rejects.toMatchObject({ code });
     expect(json).not.toHaveBeenCalled();
+  });
+
+  it('reads instance metadata with one asUser GET to the fixed serverInfo route, returning JSON unchanged', async () => {
+    const payload = { baseUrl: 'https://example.atlassian.net', displayUrl: 'ignored' };
+    requestJira.mockResolvedValue({ ok: true, status: 200, json: async () => payload });
+    await expect(jiraReader.serverInfo()).resolves.toBe(payload);
+    expect(asUser).toHaveBeenCalledTimes(1);
+    expect(asApp).not.toHaveBeenCalled();
+    expect(requestJira).toHaveBeenCalledTimes(1);
+    expect(requestJira.mock.calls[0]).toEqual(['/rest/api/3/serverInfo']);
   });
 });

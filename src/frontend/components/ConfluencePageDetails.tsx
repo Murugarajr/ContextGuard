@@ -12,6 +12,8 @@ const reasons: Record<ConfluenceFailure['reason'], string> = {
   'not-connected':
     'The runtime installation context reports no Confluence connection for this site.',
   'site-unavailable': 'Trusted Jira site metadata is unavailable; Confluence was not requested.',
+  'site-lookup-failed':
+    'The trusted Jira site metadata lookup failed; Confluence was not requested.',
   'authentication-required':
     'Authentication is required; the specific cause has not been established.',
   'request-not-allowed':

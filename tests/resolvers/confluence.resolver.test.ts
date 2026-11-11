@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AppError } from '../../src/backend/utils/errors';
 import { createContextHandlers } from '../../src/backend/resolvers/context.resolver';
 import { JiraReleaseCollector } from '../../src/backend/collectors/jira.collector';
 import { ConfluenceCollector } from '../../src/backend/collectors/confluence.collector';
@@ -12,11 +13,6 @@ function setup() {
   const jira = makeJira(),
     transport = makeConfluence(),
     connection = vi.fn().mockReturnValue('connected');
-  vi.mocked(jira.project).mockResolvedValue({
-    id: '100',
-    key: 'PAY',
-    self: `${siteUrl}/rest/api/3/project/100`,
-  });
   vi.mocked(jira.search).mockResolvedValue({
     issues: [
       {
@@ -54,6 +50,7 @@ describe('selected Confluence reference resolver authorization', () => {
       url: 'https://elsewhere.atlassian.net/wiki/pages/999',
       cloudId: 'spoofed',
       projectId: '999',
+      baseUrl: 'https://elsewhere.atlassian.net',
     });
     expect(result).toMatchObject({
       ok: true,
@@ -74,6 +71,8 @@ describe('selected Confluence reference resolver authorization', () => {
       'project = 100 AND fixVersion = 42 AND id = 101 ORDER BY key ASC',
     );
     expect(connection).toHaveBeenCalledWith('cloud-1');
+    expect(jira.serverInfo).toHaveBeenCalledTimes(1);
+    expect(jira.serverInfo).toHaveBeenCalledWith();
     expect(transport.read).toHaveBeenCalledTimes(3);
     expect(vi.mocked(transport.read).mock.calls.filter((c) => c[0] === 'page')).toHaveLength(1);
   });
@@ -99,6 +98,7 @@ describe('selected Confluence reference resolver authorization', () => {
       permissions: { BROWSE_PROJECTS: { havePermission: false } },
     });
     expect(await get()).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED' } });
+    expect(jira.serverInfo).not.toHaveBeenCalled();
     expect(transport.read).not.toHaveBeenCalled();
   });
   it('rejects a release from another project', async () => {
@@ -115,6 +115,7 @@ describe('selected Confluence reference resolver authorization', () => {
     const { get, jira, transport } = setup();
     vi.mocked(jira.search).mockResolvedValue({ issues, isLast: true });
     expect(await get()).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+    expect(jira.serverInfo).not.toHaveBeenCalled();
     expect(transport.read).not.toHaveBeenCalled();
   });
   it.each([
@@ -123,44 +124,92 @@ describe('selected Confluence reference resolver authorization', () => {
     document(textLink('/wiki/spaces/SD/pages/999/page')),
     document({ type: 'unsupported', content: [] }),
   ])('rejects absent, removed or unsupported same-site reference evidence', async (description) => {
-    const { get, jira, transport } = setup();
+    const { get, jira, transport, connection } = setup();
     vi.mocked(jira.search).mockResolvedValue({
       issues: [{ ...issue, fields: { ...issue.fields, description } }],
       isLast: true,
     });
     expect(await get()).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } });
+    expect(jira.serverInfo).toHaveBeenCalledTimes(1);
+    expect(connection).not.toHaveBeenCalled();
     expect(transport.read).not.toHaveBeenCalled();
   });
   it.each([
-    undefined,
-    'http://insecure.invalid/rest/api/3/project/100',
-    `${siteUrl}/not-project`,
-    `${siteUrl}/rest/api/3/project/999`,
-  ])('does not guess the site when trusted project metadata is absent/invalid', async (self) => {
-    const { get, jira, transport } = setup();
-    vi.mocked(jira.project).mockResolvedValue({ id: '100', key: 'PAY', self });
-    expect(await get()).toMatchObject({
+    ['absent baseUrl', {}],
+    ['non-object metadata', siteUrl],
+    ['non-string baseUrl', { baseUrl: 123 }],
+    ['unparsable baseUrl', { baseUrl: 'not a url' }],
+    ['HTTP', { baseUrl: 'http://contextguard-dev.atlassian.net' }],
+    ['credentials', { baseUrl: 'https://user:secret@contextguard-dev.atlassian.net' }],
+    ['non-root path', { baseUrl: `${siteUrl}/jira` }],
+    ['query', { baseUrl: `${siteUrl}/?x=1` }],
+    ['fragment', { baseUrl: `${siteUrl}/#section` }],
+    ['port', { baseUrl: 'https://contextguard-dev.atlassian.net:8443' }],
+    ['gateway-shaped baseUrl', { baseUrl: 'https://api.atlassian.com/ex/jira/cloud-1' }],
+    ['project self is never a substitute', { self: `${siteUrl}/rest/api/3/project/100` }],
+  ])('returns site-unavailable for %s without requesting Confluence', async (_name, info) => {
+    const { get, jira, transport, connection } = setup();
+    vi.mocked(jira.serverInfo).mockResolvedValue(info);
+    const result = await get();
+    expect(result).toMatchObject({
       ok: true,
       data: {
+        pageId: '123',
         reference: null,
         page: { state: 'unavailable', reason: 'site-unavailable' },
         labels: { state: 'not-requested' },
+        versions: { state: 'not-requested' },
       },
     });
+    if (!result.ok) throw new Error('Expected a returned collection');
+    expect(result.data.attemptedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(JSON.stringify(result.data)).not.toContain('collectedAt');
+    expect(jira.serverInfo).toHaveBeenCalledTimes(1);
+    expect(connection).not.toHaveBeenCalled();
     expect(transport.read).not.toHaveBeenCalled();
   });
-  it('preserves epic membership scoping and supports Jira v2 self metadata', async () => {
-    const { get, jira } = setup();
-    vi.mocked(jira.project).mockResolvedValue({
-      id: '100',
-      key: 'PAY',
-      self: `${siteUrl}/rest/api/2/project/100`,
-    });
+  it.each([
+    ['PERMISSION_DENIED', new AppError('PERMISSION_DENIED', 'denied')],
+    ['NOT_FOUND', new AppError('NOT_FOUND', 'missing')],
+    ['RATE_LIMITED', new AppError('RATE_LIMITED', 'limited')],
+    ['UPSTREAM_ERROR', new AppError('UPSTREAM_ERROR', 'upstream')],
+    ['an uncoded transport error', new Error('private transport detail')],
+  ])(
+    'reports an explicit site-lookup-failed state when serverInfo rejects with %s',
+    async (_name, error) => {
+      const { get, jira, transport, connection } = setup();
+      vi.mocked(jira.serverInfo).mockRejectedValue(error);
+      const result = await get();
+      expect(result).toMatchObject({
+        ok: true,
+        data: {
+          pageId: '123',
+          reference: null,
+          page: { state: 'unavailable', reason: 'site-lookup-failed' },
+          labels: { state: 'not-requested' },
+          versions: { state: 'not-requested' },
+        },
+      });
+      if (!result.ok) throw new Error('Expected a returned collection');
+      expect(result.data.attemptedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+      expect(JSON.stringify(result.data)).not.toContain('collectedAt');
+      expect(JSON.stringify(result)).not.toContain('private transport detail');
+      expect(jira.serverInfo).toHaveBeenCalledTimes(1);
+      expect(connection).not.toHaveBeenCalled();
+      expect(transport.read).not.toHaveBeenCalled();
+    },
+  );
+  it('preserves epic membership scoping and collects one page from the base fixture without self', async () => {
+    const { get, jira, transport } = setup();
+    expect(await jira.project('100')).not.toHaveProperty('self');
     expect(await get({ ...payload, release: { kind: 'epic', id: '200' } })).toMatchObject({
       ok: true,
+      data: { pageId: '123', reference: { origin: siteUrl }, page: { state: 'available' } },
     });
     expect(jira.search).toHaveBeenCalledWith(
       'project = 100 AND (parent = 200 OR id = 200) AND id = 101 ORDER BY key ASC',
     );
+    expect(jira.serverInfo).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(transport.read).mock.calls.filter((c) => c[0] === 'page')).toHaveLength(1);
   });
 });

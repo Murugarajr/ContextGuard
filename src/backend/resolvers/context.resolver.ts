@@ -26,8 +26,8 @@ export function createContextHandlers(
           numericId(input.issueId),
           pageId,
         );
-        if (verified.state === 'site-unavailable')
-          return unavailableConfluence(pageId, 'site-unavailable');
+        if (verified.state === 'site-unavailable' || verified.state === 'site-lookup-failed')
+          return unavailableConfluence(pageId, verified.state);
         if (!confluence)
           throw new AppError('UPSTREAM_ERROR', 'Confluence collection is unavailable.');
         return confluence.collect(

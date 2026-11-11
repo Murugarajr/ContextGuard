@@ -5,7 +5,7 @@ import type {
   ReleaseSelection,
 } from '../../shared/types/release';
 import type { JiraIssueData, JiraReader, JiraVersion, SearchPage } from './jira.types';
-import { assertProjectAccess } from '../permissions/accessControl';
+import { assertProjectAccess, trustedSiteOrigin } from '../permissions/accessControl';
 import { AppError } from '../utils/errors';
 import { normalizeJiraIssue } from './jira.normalization';
 import { scopeDescriptionReferences } from '../../shared/context/descriptionReferences';
@@ -122,7 +122,7 @@ export class JiraReleaseCollector {
 
   /** Revalidate one selected issue/reference; never trust a browser-supplied target URL. */
   async reference(projectId: string, selected: ReleaseSelection, issueId: string, pageId: string) {
-    const project = await assertProjectAccess(this.jira, projectId);
+    await assertProjectAccess(this.jira, projectId);
     const { clause } = await this.releaseScope(projectId, selected);
     const page = await this.jira.search(
       `project = ${projectId} AND ${clause} AND id = ${issueId} ORDER BY key ASC`,
@@ -132,26 +132,15 @@ export class JiraReleaseCollector {
     const issue = page.issues.find((item) => item.id === issueId);
     if (!issue || issue.fields.project?.id !== projectId)
       throw new AppError('NOT_FOUND', 'The selected issue is unavailable in this release.');
-    let origin: string | undefined;
+    // Trusted site identity comes only from Jira instance metadata read after the full preflight.
+    let info: unknown;
     try {
-      const self = new URL(project.self ?? '');
-      if (
-        self.protocol === 'https:' &&
-        !self.username &&
-        !self.password &&
-        !self.search &&
-        !self.hash &&
-        [
-          `/rest/api/2/project/${projectId}`,
-          `/rest/api/3/project/${projectId}`,
-          `/rest/api/2/project/${project.key}`,
-          `/rest/api/3/project/${project.key}`,
-        ].includes(self.pathname)
-      )
-        origin = self.origin;
+      info = await this.jira.serverInfo();
     } catch {
-      /* Missing trusted site metadata must not become a guessed host. */
+      /* A failed lookup is reported explicitly; no origin is guessed and no cause is inferred. */
+      return { state: 'site-lookup-failed' as const };
     }
+    const origin = trustedSiteOrigin(info);
     if (!origin) return { state: 'site-unavailable' as const };
     const normalized = normalizeJiraIssue(issue, new Date().toISOString());
     const references = scopeDescriptionReferences(normalized.descriptionReferences, origin);

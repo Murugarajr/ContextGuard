@@ -42,7 +42,7 @@ const failed = (reason: ConfluenceFailure['reason'], at: string): ConfluenceFail
 
 export function unavailableConfluence(
   pageId: string,
-  reason: 'site-unavailable' | 'not-connected',
+  reason: 'site-unavailable' | 'site-lookup-failed' | 'not-connected',
 ): ConfluenceCollection {
   const attemptedAt = new Date().toISOString();
   return {
