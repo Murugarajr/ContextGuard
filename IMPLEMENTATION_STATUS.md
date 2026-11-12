@@ -45,7 +45,7 @@ The visibility-search pagination fix (`9ba343d`) was deployed to development as 
 
 - Save, view, compare and delete each made one app call and worked.
 - Comparing snapshot A (no label) with snapshot B (after a test label was added to PAY-2) showed exactly 1 changed field: PAY-2, Labels, "No labels" → "snapshot-pair-test". The earlier snapshot was "before", both save times and ages were shown, and the header said "Neither is current Jira data". The blocker check carried through ("Still blockers: PAY-1").
-- Cleanup: both snapshots deleted, list empty, test label removed; Jira is back to its pre-test state.
+- Cleanup: PAY-2's labels were restored to their pre-test values and the test snapshots were deleted (the list was then empty); Jira's historical state was not restored.
 - No `snapshot_storage_failed` or `snapshot_unreadable` event appeared in any log check.
 - **Still unverified live:** a restricted issue, more than 100 combined issue IDs, and partial snapshots. **Phase 2 remains incomplete.**
 
