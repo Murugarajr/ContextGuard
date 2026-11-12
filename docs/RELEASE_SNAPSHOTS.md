@@ -132,7 +132,7 @@ Development 4.1.0, Jira project PAY, release **Atlas Payments v4.2** (2 issues, 
 
 Notes:
 
-- The test label was removed again after the comparison. PAY-2 has no labels, as before; its Jira history records the add and remove.
+- The test label was removed again after the comparison. PAY-2 has no labels, as before. The add and the remove were both made, but the matching History entries were not directly checked: PAY-2's History panel was already open and was not refreshed afterwards.
 - Jira search reflected the label edit within about a minute.
 - Each log check was `forge logs --environment development --since 15m`; every run returned no log lines at all. Logs can arrive late, so each check covers only failures logged by its run.
 - The browser network log showed one app call per action. It also showed Forge context-token refreshes, Jira's own telemetry (`xp.atlassian.com`), and after the delete one Jira gateway GET to a different persisted query, accepted as Jira page background traffic. Request and response bodies, tokens and headers were not captured.
@@ -217,6 +217,8 @@ Throughout, Jira showed a banner that it was refreshing work items after a migra
 | Save snapshot A | Saved 20:57:23, **100 issues (partial)**, expires in 90 days (1 app call)                                                                                         |
 | View snapshot A | **Failed, fail-closed:** "Saved snapshot could not be shown: Jira could not confirm which saved issues you can still see. Try again." No saved content was shown. |
 
+**What the error means.** The message comes only from the visibility check receiving an HTTP 200 answer whose `isLast` was not `true`, or whose `issues` was not an array; request failures show different messages. Before this fix the ID-only search could not request a second page and treated any first page not marked last as incomplete. **Suspected cause (not established):** Jira returned the 100 saved IDs over more than one page. The exact condition was not recorded, because this failure is not logged; the migration re-indexing is an alternative explanation.
+
 At that point the comparison with current data, the log check and the later steps were not run; they followed on 4.4.0 (below).
 
 ### Live check on development 4.4.0 — 2026-11-12 (provisional)
@@ -238,9 +240,21 @@ The visibility-search pagination fix (`9ba343d`) was deployed to development as 
 
 **Not verified live in this exercise:** a removal listed (rather than suppressed) because the later snapshot or current result was complete; a genuinely restricted issue; and Jira's actual page sizes for ID-only searches.
 
-**Cleanup pending, not done:** snapshots A (20:57:23) and B (21:33:41), the 110 test issues (PAY-3 to PAY-112) and the CG Scale Test version remain in place. Removing them needs separate approval.
+At the time of these checks, cleanup was pending: snapshots A (20:57:23) and B (21:33:41), the 110 test issues (PAY-3 to PAY-112) and the CG Scale Test version were left in place. Cleanup was then completed the same day (below).
 
-**What the error means.** The message comes only from the visibility check receiving an HTTP 200 answer whose `isLast` was not `true`, or whose `issues` was not an array; request failures show different messages. Before this fix the ID-only search could not request a second page and treated any first page not marked last as incomplete. **Suspected cause (not established):** Jira returned the 100 saved IDs over more than one page. The exact condition was not recorded, because this failure is not logged; the migration re-indexing is an alternative explanation.
+### Scale-test cleanup — 2026-11-12 (completed)
+
+Each step was approved separately and run once.
+
+| Step                       | Observed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Delete snapshots           | B (21:33:41) and then A (20:57:23) deleted through each row's in-page "Delete this snapshot for everyone?" prompt; each showed "Snapshot deleted."; the saved-snapshot list then showed "No saved snapshots for this release." for CG Scale Test, before the version was deleted.                                                                                                                                                                                                                                                                             |
+| Delete the 110 test issues | The first bulk-delete attempt was **refused** ("We can't delete these work items. You need permission from an admin first."); nothing was deleted. The account's current permissions were then checked (Browse Projects, Delete Issues and the global Make bulk changes all granted), and a fresh attempt on exactly the 110 verified issues PAY-3 to PAY-112 showed Jira's "Delete 110 work items?" confirmation and completed: "Bulk action complete. You've edited 110 work items.", with no failures shown. The original refusal's cause remains unknown. |
+| Verify                     | Follow-up searches showed **0** `cg-scale-test` issues and only **PAY-1 and PAY-2** in PAY.                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Delete the version         | CG Scale Test was verified empty on its own version page ("No work items have been added yet"; 0 done, in progress and to do), then deleted after Jira's "Delete CG Scale Test?" confirmation. Jira confirmed "CG Scale Test deleted".                                                                                                                                                                                                                                                                                                                        |
+| Final state                | Releases lists only Atlas Payments v4.2, still Unreleased; PAY-1 and PAY-2 still exist.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+
+Jira's migration warning was still active throughout, so the search-based verification keeps that caveat; the deletions themselves are recorded from Jira's own completion messages. The test data is removed, but cleanup does not restore Jira's historical state. PAY-2's labels were edited in the earlier comparison tests: its history records the `snapshot-pair-test` add and remove; the `snapshot-compare-test` add and remove were made, but their History entries were not directly checked.
 
 ### Visibility-search pagination fix
 

@@ -4,7 +4,7 @@ Updated: 2026-11-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
-## Scale live checks on development 4.4.0 — 2026-11-12 (provisional; cleanup pending)
+## Scale live checks on development 4.4.0 — 2026-11-12 (provisional; cleanup completed)
 
 The visibility-search pagination fix (`9ba343d`) was deployed to development as **4.4.0**. With Jira's migration warning still showing, each step approved separately and run once:
 
@@ -14,7 +14,7 @@ The visibility-search pagination fix (`9ba343d`) was deployed to development as 
 - **Partial** means completeness was not established within the two-page budget. A release of exactly 100 issues **may** be partial when Jira offers a continuation after the second page; 100 issues with a final second page are complete (pinned by tests).
 - **Observed, not inferred:** the page results above. Server-side batching and paging of visibility searches are not visible from the browser and are not established. The original 4.3.0 view failure's cause remains unconfirmed.
 - **Not verified live:** a removal listed because the later side was complete; a restricted issue.
-- **Cleanup pending, not done:** snapshots A and B, the 110 test issues and CG Scale Test remain in place.
+- **Cleanup completed the same day** (it was pending when these checks were first recorded): snapshots B and A deleted, after which the list showed no snapshots for CG Scale Test; Jira's permanent bulk deletion of the 110 test issues PAY-3 to PAY-112 completed with no failures shown; CG Scale Test, verified empty on its own version page, was deleted ("CG Scale Test deleted"). Follow-up searches showed 0 `cg-scale-test` issues and only PAY-1 and PAY-2 in PAY; Atlas Payments v4.2 remains Unreleased. A first bulk-delete attempt was refused for an unknown reason; the later attempt succeeded after current permissions were verified. Search-based checks keep the migration-warning caveat. Cleanup does not restore Jira's history: PAY-2's labels were edited in the earlier label tests (the `snapshot-pair-test` add and remove are recorded in its history; the `snapshot-compare-test` add and remove were made, but their History entries were not directly checked). See [scale-test cleanup](docs/RELEASE_SNAPSHOTS.md#scale-test-cleanup--2026-11-12-completed).
 - **Phase 2 remains incomplete.**
 
 ## Visibility-search pagination fix implemented locally — 2026-11-12
