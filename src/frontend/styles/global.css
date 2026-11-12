@@ -132,6 +132,11 @@ select:focus-visible {
   padding: 16px;
   margin-bottom: 16px;
 }
+.snapshot-banner {
+  border-left: 3px solid var(--ds-border-warning, #e2b203);
+  background: var(--ds-background-warning, #fff7d6);
+  padding: 12px;
+}
 .scope-note {
   background: var(--ds-background-information, #e9f2ff);
   border-radius: 6px;

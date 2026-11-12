@@ -800,4 +800,89 @@ describe('project page', () => {
     await waitFor(() => expect(screen.queryByText('Verify receipt')).toBeNull());
     expect(screen.getByRole('heading', { name: 'Payments 4.3' })).toBeTruthy();
   });
+
+  it('keeps saved snapshot issues out of the live issue table, live blocker check and live counts', async () => {
+    const savedAt = '2026-11-07T12:00:00.000Z';
+    const expiresAt = '2027-02-05T12:00:00.000Z';
+    const snapshotId = `${String(Date.parse(savedAt)).padStart(15, '0')}-${'a'.repeat(32)}`;
+    // A saved-only issue that would produce a blocker finding if it ever reached the live check.
+    const savedOnly = {
+      id: '9',
+      key: 'PAY-9',
+      summary: 'Saved-only blocker',
+      status: 'To Do',
+      type: 'Task',
+      labels: { state: 'available', value: ['release-blocker'] },
+      resolution: { state: 'available', value: null },
+      url: '/browse/PAY-9',
+      collectedAt: savedAt,
+    };
+    vi.mocked(invoke).mockImplementation(async (name: string) => {
+      switch (name) {
+        case 'listReleases':
+          return options;
+        case 'getReleaseIssues':
+          return issues;
+        case 'listSnapshots':
+          return {
+            ok: true,
+            data: {
+              state: 'available',
+              snapshots: [{ snapshotId, savedAt, expiresAt, issueCount: 1, hasMore: false }],
+              unreadable: [],
+              expiredCount: 0,
+              moreStored: false,
+            },
+          };
+        case 'getSnapshot':
+          return {
+            ok: true,
+            data: {
+              state: 'available',
+              snapshot: {
+                snapshotId,
+                release,
+                savedAt,
+                expiresAt,
+                coverage: {
+                  pagesRetrieved: 1,
+                  issuesSaved: 1,
+                  hasMore: false,
+                  firstCollectedAt: savedAt,
+                  lastCollectedAt: savedAt,
+                },
+                issues: [savedOnly],
+                hiddenCount: 0,
+              },
+            },
+          };
+        default:
+          throw new Error(`Unexpected resolver ${name}`);
+      }
+    });
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+    const liveTable = await screen.findByRole('table', { name: 'Jira issues in Payments 4.2' });
+    const before = {
+      table: liveTable.textContent,
+      blockers: screen.getByRole('region', { name: 'Release blocker check' }).textContent,
+      counts: screen.getByText(/visible issues loaded/).textContent,
+    };
+    expect(before.table).toContain('PAY-1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show saved snapshots' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'View' }));
+    const details = await screen.findByRole('region', { name: 'Saved snapshot details' });
+    // Precondition: the snapshot really is on screen and holds PAY-9 as a blocker.
+    expect(details.textContent).toContain('PAY-9');
+    expect(details.textContent).toContain('Unresolved release blocker: PAY-9 (as of the snapshot)');
+
+    const liveTableAfter = screen.getByRole('table', { name: 'Jira issues in Payments 4.2' });
+    const liveBlockersAfter = screen.getByRole('region', { name: 'Release blocker check' });
+    expect(liveTableAfter.textContent).not.toContain('PAY-9');
+    expect(liveBlockersAfter.textContent).not.toContain('PAY-9');
+    expect(liveTableAfter.textContent).toBe(before.table);
+    expect(liveBlockersAfter.textContent).toBe(before.blockers);
+    expect(screen.getByText(/visible issues loaded/).textContent).toBe(before.counts);
+  });
 });

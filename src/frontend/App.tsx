@@ -6,6 +6,7 @@ import { ErrorState } from './components/ErrorState';
 import { IssueContextDetails } from './components/IssueContextDetails';
 import { BlockerFindings } from './components/BlockerFindings';
 import { ReleaseSelector } from './components/ReleaseSelector';
+import { ReleaseSnapshots } from './components/ReleaseSnapshots';
 import { useReleaseContext } from './hooks/useReleaseContext';
 import { ContextMap } from './components/ContextMap';
 import { assembleReleaseContext } from '../shared/context/releaseContext';
@@ -120,6 +121,9 @@ function ProjectPage({ refreshList }: { refreshList: () => void }) {
         )}
       </section>
       {release && <ReleaseIssues key={`${release.kind}:${release.id}`} release={release} />}
+      {release && (
+        <ReleaseSnapshots key={`snapshots:${release.kind}:${release.id}`} release={release} />
+      )}
       {!loading && !release && releases.length > 0 && (
         <EmptyState title="Choose a release to get started">
           Select a fix version or epic above to see its linked Jira work.
