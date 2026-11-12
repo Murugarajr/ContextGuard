@@ -1,6 +1,8 @@
 # Local test reliability investigation — 2026-11-07
 
-**Outcome: the original failure was not reproduced. No demonstrated application, test or runner defect was fixed. The exact default test command passed twice, and `npm run check` passed without a concurrency or timeout workaround. The original root cause remains unresolved.**
+**Update 2026-11-12: the cascade in these failures has been explained as an amplifier and fixed; the trigger has not.** A queued-mock leak in `tests/frontend/App.test.tsx` turned one slow, timed-out test into failures across the rest of the file. That leak was reproduced, fixed in commit `5a98545` and verified by forced timeouts. What made the first test slow remains unexplained, and Episode A's first failure was never captured. No root cause is claimed. See [Follow-up 2026-11-12](#follow-up-2026-11-12-cascade-amplifier). The 2026-11-07 text below is kept as the original record.
+
+**Outcome (2026-11-07): the original failure was not reproduced. No demonstrated application, test or runner defect was fixed. The exact default test command passed twice, and `npm run check` passed without a concurrency or timeout workaround. The original root cause remains unresolved.**
 
 This investigation was local only. Development **2.3.0** remains the unchanged installed baseline. The approved local manifest, app ID, runtime, modules, compatibility, dependencies and lockfile were preserved. No Confluence collector, API read, deployment, installation/upgrade, connection, consent, permission change or data edit occurred. Page **229702 was not fetched**. Phase 2 remains incomplete; undeployed functionality remains live-unverified.
 
@@ -82,3 +84,53 @@ After documenting the outcomes, **`npm run format:check` and `git diff --check` 
 The default check **currently passes without a workaround**, including repeated default test runs. The original failure remains unresolved rather than fixed: resource contention and mock-queue carryover are hypotheses, not established diagnoses. Repeated passes are bounded evidence, not a guarantee against future flakes. If the failure recurs, retain its full log and error inventory before rerunning; those are needed to distinguish a primary timeout/assertion from a subsequent bad mock response.
 
 The existing Forge lint result remains **0 errors, 0 warnings, 1 unapproved `MAJOR_VERSION_RULE` item**. Forge lint was not rerun, approved or bypassed during this investigation. No cloud action is proposed by this report. Existing longer-cursor-cycle/changing-page, missing-evidence, permission/error and other live-verification gaps remain open; no live acceptance was added.
+
+## Follow-up 2026-11-12: cascade amplifier
+
+This follow-up was local only. It made no source, configuration, dependency, worker-count or default-timeout change, and no deployment, browser action or live request. Timeouts were lowered only through per-run `--testTimeout` flags.
+
+### The two episodes
+
+- **Episode A** is the original incident above: exit 1, 203 passed / 39 failed, 5 failed files, 16 unhandled errors. Only excerpts survive. **Its first failure was never captured**, so it is not known whether it began with a timeout.
+- **Episode B** is a later `npm run check` on 2026-11-07 at 17:15, with a full log in `.cache/confluence-local-verification-2026-11-07/contextguard-confluence-acceptance-check.log`. That folder's `failed-run-inventory.json` records Episode B, not Episode A. Results:
+  - 288 passed / 37 failed in 3 files, 15 unhandled errors.
+  - Four tests timed out at the 5,000 ms limit: the second `App.test.tsx` test at 6,131 ms, both `AppConfluence.test.tsx` tests at 5,458 and 6,068 ms, and one `ConfluencePageDetails.test.tsx` test at 5,703 ms.
+  - After the App timeout, 33 more App tests failed. All 15 unhandled errors were the `App.tsx:27` `releases.find` TypeError, attributed to `App.test.tsx`.
+  - The two other files, which already reset `invoke` with `mockReset()`, had timeouts but no further failures.
+
+### The amplifier: a queued-mock leak
+
+- **The leak.** `App.test.tsx` reset mocks with `vi.clearAllMocks()` only. In the installed `@vitest/spy` 5.1.0, `mockClear` clears call history but keeps queued `mockResolvedValueOnce` responses and persistent implementations.
+- **How it cascades.** When a test times out partway through, its unconsumed responses are served to later tests:
+  1. `listReleases` receives an issue page, so `page.releases` is `undefined`.
+  2. `ProjectPage` throws at `App.tsx:27` and React unmounts the page.
+  3. Later tests see an empty body, or another test's release options.
+- **Scope of the explanation.**
+  - Episode B's cascade matches this mechanism directly.
+  - Episode A's surviving excerpts show the same `App.tsx:27` TypeError in `App.test.tsx`. That is consistent with the same amplifier, but it is a symptom match only.
+- **Fix:** commit `5a98545` adds `vi.mocked(invoke).mockReset()` to the existing `beforeEach`, keeping `vi.clearAllMocks()`. This matches the other two UI test files.
+
+### Experiment 1 results
+
+| Run                                                   | Exit | Result                                                                                                                                                                                                  |
+| ----------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App file, default timeout, before fix                 | 0    | 35/35 passed. Tests 1–2 took 296 and 253 ms; all others ≤ 134 ms. `--testTimeout=200` chosen from this gap.                                                                                             |
+| App file, `--testTimeout=200`, before fix             | 1    | 35/35 failed; 20 unhandled errors (17 `App.tsx:27` TypeErrors, 2 `network failure`, 1 `reading 'status'`); 5 wrong-release-option failures (tests 6, 12, 16, 20, 35); tests that took 5–7 ms timed out. |
+| Control: `ConfluencePageDetails`, `--testTimeout=200` | 0    | 7/7 passed, slowest 132 ms. No timeout fired, so this control was inconclusive.                                                                                                                         |
+| App file, default timeout, after fix                  | 0    | 35/35 passed.                                                                                                                                                                                           |
+| App file, `--testTimeout=200`, after fix              | 1    | 2 failed, 33 passed: only the forced timeouts of tests 1–2 (230 and 215 ms). Zero `App.tsx:27` TypeErrors, zero wrong-option failures, zero unhandled errors.                                           |
+| Control: `ConfluencePageDetails`, `--testTimeout=100` | 1    | Tests 1–4 timed out (121, 148, 104 and 136 ms); tests 5–7 passed. No failure other than a timeout and no unhandled errors.                                                                              |
+
+In the 200 ms control run, tests 2–4 of `ConfluencePageDetails` took 56, 43 and 27 ms. In the 100 ms run they exceeded 100 ms. **This variation is unexplained.** It may be timing variation between runs, or slowdown from a timed-out test's leftover async work. No wrong-state failure accompanied it.
+
+After the fix, `npm test` passed 343/343 tests in 21 files with no unhandled errors, and typecheck, lint, `format:check` and `git diff --check` exited 0.
+
+The run artifacts were written to a temporary session scratchpad and are not preserved in this repository.
+
+### What remains unexplained
+
+- **The trigger.** What made the first test exceed 5,000 ms in Episode B is unexplained. That test normally takes 0.25–1.7 s. Three separate test-file processes timed out in the same run, which suggests a cause outside the test files, such as CPU contention, but no load samples exist for Episode B.
+- **Episode A's start.** Its first failure, its other failed files and its error inventory were never captured.
+- **Experiment 2 was not run.** That experiment would repeat the full suite under synthetic CPU load. Contention therefore remains a hypothesis.
+
+A future timeout should now fail only the test that times out instead of most of `App.test.tsx`. Nothing here fixes the trigger.
