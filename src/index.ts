@@ -21,5 +21,6 @@ resolver.define('getConfluencePage', handlers.getConfluencePage);
 resolver.define('saveSnapshot', snapshots.saveSnapshot);
 resolver.define('listSnapshots', snapshots.listSnapshots);
 resolver.define('getSnapshot', snapshots.getSnapshot);
+resolver.define('compareSnapshot', snapshots.compareSnapshot);
 resolver.define('deleteSnapshot', snapshots.deleteSnapshot);
 export const handler = resolver.getDefinitions();

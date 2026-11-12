@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { ReleaseSelection } from '../../shared/types/release';
+import { compareSnapshot } from '../../shared/snapshot/compareSnapshot';
 import type {
+  SnapshotCompareResult,
   SnapshotDeleteResult,
   SnapshotListResult,
   SnapshotSaveResult,
@@ -22,12 +24,13 @@ import {
   releasePrefix,
   serializedBytes,
   snapshotIdFromKey,
+  snapshotIssue,
   snapshotKey,
   toSummary,
 } from './releaseSnapshot';
 import { SnapshotStorageError, type SnapshotStore } from './snapshotStore';
 
-type Operation = 'save' | 'list' | 'view' | 'delete';
+type Operation = 'save' | 'list' | 'view' | 'compare' | 'delete';
 
 /** Logs carry closed codes only: never keys, IDs, issue content or storage error detail. */
 function storageFailure(operation: Operation, error: unknown): { state: SnapshotStorageFailure } {
@@ -44,7 +47,9 @@ const logUnreadable = (reason: 'unsupported-schema' | 'damaged') =>
 /**
  * Jira requests per operation (all as the invoking user, before any storage access):
  * save 4 or 5 (3 access/scope + 1 or 2 search pages; 3 when refused at the limit),
- * list 3, view 4 (3 when the snapshot holds no issues), delete 3.
+ * list 3, view 4 (3 when the snapshot holds no issues), delete 3,
+ * compare 4 to 6 (3 access/scope + 1 or 2 search pages + 1 ID-only visibility search only when
+ * saved issues are missing from the current pages).
  */
 export class ReleaseSnapshotService {
   constructor(
@@ -166,6 +171,65 @@ export class ReleaseSnapshotService {
         coverage: snapshot.coverage,
         issues,
         hiddenCount: snapshot.issues.length - issues.length,
+      },
+    };
+  }
+
+  /** Compares a saved snapshot with the release as the invoking user sees it now. Never stored. */
+  async compare(
+    projectId: string,
+    selection: ReleaseSelection,
+    snapshotId: string,
+  ): Promise<SnapshotCompareResult> {
+    const { clause } = await this.collector.snapshotScope(projectId, selection);
+    let entry;
+    try {
+      entry = await this.store.read(snapshotKey(projectId, selection, snapshotId));
+    } catch (error) {
+      return storageFailure('compare', error);
+    }
+    if (!entry) return { state: 'not-found' };
+    const parsed = parseStoredSnapshot(entry.value, { projectId, selection, snapshotId });
+    if (isExpired(parsed.ok ? parsed.snapshot : undefined, entry.expireTime, this.now()))
+      return { state: 'not-found' };
+    if (!parsed.ok) {
+      logUnreadable(parsed.reason);
+      return { state: 'unreadable' };
+    }
+    const { snapshot } = parsed;
+    // A failed collection throws: no partial comparison is ever returned.
+    const collection = await this.collector.snapshotIssues(
+      projectId,
+      clause,
+      SNAPSHOT_SEARCH_PAGES,
+    );
+    const current = collection.issues.map(snapshotIssue);
+    const currentIds = new Set(current.map((issue) => issue.id));
+    const missing = snapshot.issues.filter((issue) => !currentIds.has(issue.id));
+    // No request when nothing is missing; fails closed unless Jira confirms a complete result.
+    const visibleMissingIds = await this.collector.visibleIssueIds(
+      projectId,
+      missing.map((issue) => issue.id),
+    );
+    const diff = compareSnapshot({
+      saved: snapshot.issues,
+      current,
+      currentPartial: collection.hasMore,
+      visibleMissingIds,
+    });
+    return {
+      state: 'available',
+      comparison: {
+        snapshotId: snapshot.snapshotId,
+        savedAt: snapshot.savedAt,
+        snapshotPartial: snapshot.coverage.hasMore,
+        current: {
+          firstCollectedAt: collection.firstCollectedAt,
+          lastCollectedAt: collection.lastCollectedAt,
+          pagesRetrieved: collection.pagesRetrieved,
+          partial: collection.hasMore,
+        },
+        ...diff,
       },
     };
   }

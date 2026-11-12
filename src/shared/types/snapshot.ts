@@ -73,3 +73,57 @@ export type SnapshotSaveResult =
   | { state: SnapshotStorageFailure };
 
 export type SnapshotDeleteResult = { state: 'deleted' } | { state: SnapshotStorageFailure };
+
+/** Fields compared between a saved issue and the same issue (by ID) collected now. */
+export type ComparedField =
+  'key' | 'summary' | 'status' | 'statusCategory' | 'resolution' | 'labels';
+
+/** Display text on both sides; only fields the snapshot view already shows. */
+export type FieldChange = { field: ComparedField; before: string; after: string };
+
+export type ChangedIssue = { issue: SnapshotIssue; changes: FieldChange[] };
+
+/** Blocker findings by issue key, using the existing rule on both sides. */
+export type BlockerDelta = {
+  /** Blocker now, not in the snapshot (including issues added since). */
+  newKeys: string[];
+  /** Blocker in the snapshot, still in the release, no longer a blocker. */
+  clearedKeys: string[];
+  unchangedKeys: string[];
+  /** Blocker in the snapshot whose issue has left the release. Empty when coverage is partial. */
+  leftReleaseKeys: string[];
+};
+
+/** Computed on request and never stored. The current side is collected as the invoking user. */
+export type SnapshotComparison = {
+  snapshotId: string;
+  savedAt: string;
+  /** True when Jira reported more issues than the snapshot holds when it was saved. */
+  snapshotPartial: boolean;
+  current: {
+    firstCollectedAt: string;
+    lastCollectedAt: string;
+    pagesRetrieved: number;
+    /** True when the current release has more issues than were loaded. */
+    partial: boolean;
+  };
+  /** In the release now, not in the snapshot. */
+  added: SnapshotIssue[];
+  /** Saved issues still visible but no longer in the release. Always empty when partial. */
+  removed: SnapshotIssue[];
+  /** True when "no longer in this release" is withheld because current coverage is partial. */
+  removedSuppressed: boolean;
+  /** Partial only: visible saved issues not found on the loaded pages. Counted, never listed. */
+  notFoundInLoadedCount: number;
+  changed: ChangedIssue[];
+  unchangedCount: number;
+  /** Saved issues the viewer can no longer see. Counted, never shown. */
+  hiddenCount: number;
+  blockers: BlockerDelta;
+};
+
+export type SnapshotCompareResult =
+  | { state: 'available'; comparison: SnapshotComparison }
+  | { state: 'not-found' }
+  | { state: 'unreadable' }
+  | { state: SnapshotStorageFailure };

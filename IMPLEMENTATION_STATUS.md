@@ -4,6 +4,16 @@ Updated: 2026-11-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Snapshot comparison implemented locally — 2026-11-12 (not deployed, uncommitted)
+
+**Implemented and verified locally only; NOT deployed and NOT live-verified.** Development remains 4.0.0, so comparison is not available on any site. Built to the approved design: a **Compare with current** button on an open snapshot compares it with a fresh collection made as the invoking user, and the result is shown but never stored. See [release snapshots](docs/RELEASE_SNAPSHOTS.md#comparison-with-current-jira-data).
+
+- No new scopes, egress, permissions, packages or manifest changes. A minor version is expected but unconfirmed: `forge lint` was not run.
+- 4 to 6 Jira requests and 1 storage read per compare, pinned by tests.
+- Partial current coverage suppresses "no longer in this release"; hidden issues are counted, never shown; a failed collection shows an explicit error and no partial comparison.
+- Local checks: **511 tests / 27 files** (44 new), typecheck, lint, format check, build and `git diff --check` pass. Mutation checks on the coverage guard, the hidden-issue filter, change detection and the stale-response guard each failed tests and were restored with matching SHA-256.
+- **Still unverified live:** real change detection (needs a real Jira edit, which requires separate approval), latency, Jira index lag, a genuinely restricted issue, and more than two pages of current issues.
+
 ## Release snapshots implemented locally — 2026-11-12 (not deployed, uncommitted)
 
 **Implemented and verified locally only; NOT deployed.** Development remains 3.1.0, so snapshots are not available on any site. This is the first Phase 2 slice, built under the approved decisions: a 90-day expiry, 10 snapshots per release (approximate), 100 issues per snapshot, Jira data only. See [release snapshots](docs/RELEASE_SNAPSHOTS.md).

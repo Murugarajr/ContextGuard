@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { call, errorMessage } from '../api';
 import { evaluateOpenBlockers } from '../../shared/risk/openBlockers';
-import type { ReleaseIssue, ReleaseSelection } from '../../shared/types/release';
+import { asReleaseIssue, labelsText, resolutionText } from '../../shared/snapshot/compareSnapshot';
+import type { ReleaseSelection } from '../../shared/types/release';
 import {
   SNAPSHOT_LIMITS,
+  type ComparedField,
+  type SnapshotCompareResult,
+  type SnapshotComparison,
   type SnapshotDeleteResult,
-  type SnapshotIssue,
   type SnapshotListResult,
   type SnapshotSaveResult,
   type SnapshotStorageFailure,
@@ -44,24 +47,6 @@ function saveMessage(result: SnapshotSaveResult): string {
   }
 }
 
-const asReleaseIssue = (issue: SnapshotIssue): ReleaseIssue => ({
-  ...issue,
-  descriptionReferences: { state: 'unavailable', reason: 'missing' },
-  evidence: { source: 'jira', type: 'jira-issue', objectKey: issue.key, url: issue.url },
-});
-
-const labelsText = (issue: SnapshotIssue) =>
-  issue.labels.state !== 'available'
-    ? `Unavailable (${issue.labels.reason})`
-    : issue.labels.value.length === 0
-      ? 'No labels'
-      : issue.labels.value.join(', ');
-
-const resolutionText = (issue: SnapshotIssue) =>
-  issue.resolution.state !== 'available'
-    ? `Unavailable (${issue.resolution.reason})`
-    : (issue.resolution.value?.name ?? 'Unresolved');
-
 type ListState =
   | { status: 'idle' | 'loading' }
   | { status: 'loaded'; result: SnapshotListResult }
@@ -70,6 +55,169 @@ type ViewState =
   | { status: 'loading'; snapshotId: string }
   | { status: 'loaded'; result: SnapshotViewResult }
   | { status: 'failed'; message: string };
+type CompareState =
+  | { status: 'loading' }
+  | { status: 'loaded'; result: SnapshotCompareResult }
+  | { status: 'failed'; message: string };
+
+const FIELD_NAMES: Record<ComparedField, string> = {
+  key: 'Key',
+  summary: 'Summary',
+  status: 'Status',
+  statusCategory: 'Status category',
+  resolution: 'Resolution',
+  labels: 'Labels',
+};
+
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+
+function keyList(label: string, keys: string[]) {
+  return keys.length > 0 ? (
+    <li>
+      {label}: {keys.join(', ')}
+    </li>
+  ) : null;
+}
+
+/** Both sides are timestamped; the collected side is never called "current" without its time. */
+function ComparisonDetails({
+  comparison,
+  nowMs,
+}: {
+  comparison: SnapshotComparison;
+  nowMs: number;
+}) {
+  const { current, blockers } = comparison;
+  const differences =
+    comparison.added.length + comparison.removed.length + comparison.changed.length;
+  const complete =
+    !current.partial && comparison.hiddenCount === 0 && comparison.notFoundInLoadedCount === 0;
+  const blockerChanges =
+    blockers.newKeys.length + blockers.clearedKeys.length + blockers.leftReleaseKeys.length;
+  return (
+    <section aria-label="Snapshot comparison">
+      <h3>Comparison</h3>
+      <p className="snapshot-banner" role="note">
+        Snapshot saved {time(comparison.savedAt)} ({snapshotAge(comparison.savedAt, nowMs)})
+        compared with Jira collected {time(current.firstCollectedAt)}
+        {current.lastCollectedAt !== current.firstCollectedAt && (
+          <> to {time(current.lastCollectedAt)}</>
+        )}
+        . Jira search may lag recent edits.
+      </p>
+      {current.partial && (
+        <p className="scope-note" role="alert">
+          Partial: the current release has more issues than were loaded ({current.pagesRetrieved}{' '}
+          pages). Issues no longer in this release are not reported.
+          {comparison.notFoundInLoadedCount > 0 &&
+            ` ${comparison.notFoundInLoadedCount} saved ${plural(comparison.notFoundInLoadedCount, 'issue was', 'issues were')} not found on the loaded pages.`}
+        </p>
+      )}
+      {comparison.snapshotPartial && (
+        <p className="scope-note">
+          The snapshot itself was partial, so issues shown as added may already have been in the
+          release when it was saved.
+        </p>
+      )}
+      {comparison.hiddenCount > 0 && (
+        <p className="scope-note">
+          {comparison.hiddenCount} saved {plural(comparison.hiddenCount, 'issue', 'issues')}{' '}
+          can&apos;t be compared because {plural(comparison.hiddenCount, 'it is', 'they are')} no
+          longer visible to you.
+        </p>
+      )}
+      <p className="muted">
+        {comparison.added.length} added · {comparison.removed.length} no longer in this release ·{' '}
+        {comparison.changed.length} changed · {comparison.unchangedCount} unchanged
+      </p>
+      {differences === 0 && complete && (
+        <p>No differences between the snapshot and the issues collected now.</p>
+      )}
+      <h4>Blocker check change</h4>
+      {blockerChanges === 0 && blockers.unchangedKeys.length === 0 ? (
+        <p>No matching blockers on either side.</p>
+      ) : (
+        <ul className="finding-list">
+          {keyList('New blockers', blockers.newKeys)}
+          {keyList('No longer blockers', blockers.clearedKeys)}
+          {keyList('Blockers that left the release', blockers.leftReleaseKeys)}
+          {keyList('Still blockers', blockers.unchangedKeys)}
+        </ul>
+      )}
+      {comparison.added.length > 0 && (
+        <>
+          <h4>Added since the snapshot</h4>
+          <ul>
+            {comparison.added.map((issue) => (
+              <li key={issue.id}>
+                {issue.key} — {issue.summary} ({issue.status})
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {comparison.removedSuppressed ? (
+        <p className="muted">
+          No longer in this release: not reported, because not every current issue was loaded.
+        </p>
+      ) : (
+        comparison.removed.length > 0 && (
+          <>
+            <h4>No longer in this release</h4>
+            <ul>
+              {comparison.removed.map((issue) => (
+                <li key={issue.id}>
+                  {issue.key} — {issue.summary} (as saved)
+                </li>
+              ))}
+            </ul>
+          </>
+        )
+      )}
+      {comparison.changed.length > 0 && (
+        <>
+          <h4>Changed</h4>
+          <div className="table-scroll">
+            <table>
+              <caption className="sr-only">Changed issues</caption>
+              <thead>
+                <tr>
+                  <th>Issue</th>
+                  <th>Field</th>
+                  <th>In snapshot</th>
+                  <th>Collected now</th>
+                </tr>
+              </thead>
+              <tbody>
+                {comparison.changed.flatMap(({ issue, changes }) =>
+                  changes.map((change) => (
+                    <tr key={`${issue.id}:${change.field}`}>
+                      <td>{issue.key}</td>
+                      <td>{FIELD_NAMES[change.field]}</td>
+                      <td>{change.before}</td>
+                      <td>{change.after}</td>
+                    </tr>
+                  )),
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function compareMessage(result: Exclude<SnapshotCompareResult, { state: 'available' }>): string {
+  switch (result.state) {
+    case 'not-found':
+      return 'Comparison unavailable: this snapshot no longer exists or has expired.';
+    case 'unreadable':
+      return "Comparison unavailable: this snapshot can't be displayed (unsupported or damaged format).";
+    default:
+      return storageMessage(result.state, 'Comparison unavailable', 'read');
+  }
+}
 
 function SnapshotDetails({ snapshot, nowMs }: { snapshot: SnapshotView; nowMs: number }) {
   const report = evaluateOpenBlockers(snapshot.issues.map(asReleaseIssue));
@@ -173,6 +321,13 @@ export function ReleaseSnapshots({
   const [list, setList] = useState<ListState>({ status: 'idle' });
   const [view, setView] = useState<ViewState>();
   const [confirming, setConfirming] = useState<string>();
+  const [comparison, setComparison] = useState<CompareState>();
+  // Each request gets a number; a response for an earlier snapshot or request is dropped.
+  const compareRequest = useRef(0);
+  const resetComparison = () => {
+    compareRequest.current++;
+    setComparison(undefined);
+  };
   const selection = { kind: release.kind, id: release.id };
 
   async function loadList() {
@@ -215,7 +370,27 @@ export function ReleaseSnapshots({
     }
   }
 
+  async function compareWithCurrent(snapshotId: string) {
+    const request = ++compareRequest.current;
+    setComparison({ status: 'loading' });
+    try {
+      const result = await call<SnapshotCompareResult>('compareSnapshot', {
+        release: selection,
+        snapshotId,
+      });
+      if (active.current && request === compareRequest.current)
+        setComparison({ status: 'loaded', result });
+    } catch (error) {
+      if (active.current && request === compareRequest.current)
+        setComparison({
+          status: 'failed',
+          message: `Comparison unavailable: current Jira data could not be loaded. ${errorMessage(error)}`,
+        });
+    }
+  }
+
   async function open(snapshotId: string) {
+    resetComparison();
     setView({ status: 'loading', snapshotId });
     try {
       const result = await call<SnapshotViewResult>('getSnapshot', {
@@ -258,6 +433,7 @@ export function ReleaseSnapshots({
             }
           : current,
       );
+      // A comparison renders only inside an open snapshot, and opening any snapshot resets it.
       setView((current) =>
         current?.status === 'loaded' &&
         current.result.state === 'available' &&
@@ -301,6 +477,10 @@ export function ReleaseSnapshots({
   );
 
   const nowMs = now();
+  const openSnapshotId =
+    view?.status === 'loaded' && view.result.state === 'available'
+      ? view.result.snapshot.snapshotId
+      : undefined;
   return (
     <section className="panel" aria-label="Saved snapshots">
       <div className="section-heading">
@@ -382,9 +562,37 @@ export function ReleaseSnapshots({
         (view.result.state === 'available' ? (
           <>
             <SnapshotDetails snapshot={view.result.snapshot} nowMs={nowMs} />
-            <button className="subtle" onClick={() => setView(undefined)}>
+            <button
+              disabled={comparison?.status === 'loading'}
+              onClick={() => void compareWithCurrent(openSnapshotId!)}
+            >
+              {comparison?.status === 'loading' ? 'Comparing…' : 'Compare with current'}
+            </button>{' '}
+            <button
+              className="subtle"
+              onClick={() => {
+                resetComparison();
+                setView(undefined);
+              }}
+            >
               Close snapshot
             </button>
+            {comparison?.status === 'loading' && (
+              <p role="status">Collecting current Jira data to compare…</p>
+            )}
+            {comparison?.status === 'failed' && (
+              <p className="error-state" role="alert">
+                {comparison.message}
+              </p>
+            )}
+            {comparison?.status === 'loaded' &&
+              (comparison.result.state === 'available' ? (
+                <ComparisonDetails comparison={comparison.result.comparison} nowMs={nowMs} />
+              ) : (
+                <p className="error-state" role="alert">
+                  {compareMessage(comparison.result)}
+                </p>
+              ))}
           </>
         ) : (
           <p className="error-state" role="alert">

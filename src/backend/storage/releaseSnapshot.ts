@@ -110,8 +110,9 @@ const resolutionField = (
       }
     : { state: 'unavailable', reason: field.reason };
 
-/** Copies only the allowed fields; every object is rebuilt so no source property can slip in. */
-function snapshotIssue(issue: ReleaseIssue): SnapshotIssue {
+/** Copies only the allowed fields; every object is rebuilt so no source property can slip in.
+ * Also used for the current side of a comparison, so no person or description data is returned. */
+export function snapshotIssue(issue: ReleaseIssue): SnapshotIssue {
   return {
     id: issue.id,
     key: issue.key,

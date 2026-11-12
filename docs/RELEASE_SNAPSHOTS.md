@@ -93,6 +93,32 @@ Development only, Jira project PAY, release **Atlas Payments v4.2** (the only re
 
 The browser network log showed no other app calls; request and response bodies, tokens and headers were not captured. After each of save, view and delete, `forge logs --environment development --since 15m` returned no log lines at all, so neither `snapshot_storage_failed` nor `snapshot_unreadable` appeared. Logs can arrive late, so this covers only failures logged by each run. Storage holds no snapshot for this release after the checks.
 
+## Comparison with current Jira data
+
+**Status 2026-11-12: implemented and verified locally only. NOT deployed and NOT live-verified.** Development remains 4.0.0.
+
+An open snapshot has a **Compare with current** button. The backend re-checks access, reads the snapshot (1 storage read), collects the release again as the invoking user (1 or 2 search pages), and only when saved issues are missing from those pages runs one ID-only visibility search. That is **4 to 6 Jira requests**, pinned by tests. The current issues pass through the same allowed-field copy as a save, so no person, description or comment data is returned. Nothing is written to storage.
+
+Issues are matched by ID. The result shows:
+
+- **Added since the snapshot**, **No longer in this release** (saved issues you can still see that have left the release), and **Changed**, with before and after text for key, summary, status, status category, resolution and labels. Label order is ignored; resolutions are compared by ID.
+- **Blocker check change**, using the existing rule on both sides: new, no longer blockers, left the release, still blockers.
+- Counts of unchanged and hidden issues.
+
+| Situation                                                    | Shown as                                                                                                                                         |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Both sides complete, nothing differs, nothing hidden         | "No differences between the snapshot and the issues collected now." (never shown otherwise)                                                      |
+| Current release has more than 2 pages                        | "Partial: …" with the pages loaded; "No longer in this release" is not reported, and saved issues missing from the loaded pages are only counted |
+| Saved issues the viewer can no longer see                    | Counted only; their content never appears, and they never contribute to the blocker change                                                       |
+| Visibility search not confirmed complete (`isLast` not true) | Request-level error; no comparison                                                                                                               |
+| Current collection fails                                     | "Comparison unavailable: current Jira data could not be loaded." No partial comparison                                                           |
+| Storage read fails, rate limit, damaged or missing snapshot  | "Comparison unavailable: …" with the reason                                                                                                      |
+| The snapshot itself was partial                              | Note that issues shown as added may already have been in the release                                                                             |
+
+The header always shows both timestamps: "Snapshot saved <time> (<age>) compared with Jira collected <time>", with a note that Jira search may lag recent edits. A comparison that finishes after another snapshot was opened, or after the release changed, is dropped.
+
+**Live verification needs a real Jira edit** (for example a label change on a test issue) to show a change; that edit requires separate approval. Latency, index lag, a genuinely restricted issue and more than two pages of current issues are also unverified.
+
 ## Forge lint result — 2026-11-12
 
 A local `forge lint` run (CLI 15.0.0, no flags, no login, no deploy, no acknowledgement) exited with code 1. It reported one **approval-level `MAJOR_VERSION_RULE`** finding in `manifest.yml`:
