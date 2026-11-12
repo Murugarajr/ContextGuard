@@ -19,7 +19,14 @@ Work proceeds in phase order. A phase is complete only after its acceptance crit
 
 **`@forge/api` 8.5.0 note:** the release changes the `getAppContext()` runtime metadata contract. The Confluence connection check reads `getAppContext().installation.contexts`. The field is still declared in the 8.5.0 types, but the runtime effect is **unverified locally**. Confluence target classification should be observed once after any deploy.
 
-**Deployment impact:** a scope change is expected to make the next deployment a major version, which needs an installation upgrade with admin approval. Each of those steps needs separate approval. `forge lint` was not run.
+**Deployment impact:** the next deployment is a major version, and it needs an installation upgrade with admin approval. Each of those steps needs separate approval.
+
+**Forge lint, 2026-11-12:** a local `forge lint` run (CLI 15.0.0, no flags, no login, no deploy, no acknowledgement) exited with code 1. It reported one approval-level `MAJOR_VERSION_RULE` finding in `manifest.yml`: "Change due to scope modification".
+
+- The finding is relative to the currently deployed default (development) environment. The run most likely used the existing stored Forge session to read that state.
+- The CLI printed an update notice (15.0.0 to 15.1.0), which was not acted on.
+- **Confirmed:** the major version for the `storage:app` scope change.
+- **Still unverified:** the installation upgrade and consent flow, and how `storage:app` is handled on upgrade.
 
 **Limitations shown in the panel:**
 

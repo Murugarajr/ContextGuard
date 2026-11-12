@@ -1,6 +1,6 @@
 # Release snapshots (Phase 2, first slice)
 
-**Status 2026-11-12: implemented and verified locally only. NOT deployed.** Development remains 3.1.0, so snapshots are not available on any site. Adding the `storage:app` scope is expected to make the next deployment a major version, which needs a separately approved deploy and Jira installation upgrade. **Phase 2 remains incomplete.**
+**Status 2026-11-12: implemented and verified locally only. NOT deployed.** Development remains 3.1.0, so snapshots are not available on any site. Adding the `storage:app` scope makes the next deployment a major version, as confirmed by `forge lint` on 2026-11-12 (see below). That needs a separately approved deploy and Jira installation upgrade. **Phase 2 remains incomplete.**
 
 ## What it does
 
@@ -74,9 +74,17 @@ The `@forge/api` 8.5.0 changelog says it exposes `remoteInstallationRegion` in `
 - Whether a 429 is what KVS actually returns for its rate limit.
 - Lazy TTL deletion timing.
 - How quickly a new snapshot appears in listings.
-- The upgrade and consent flow for `storage:app`, including the current major-version and bulk-upgrade behaviour.
+- The installation upgrade and consent flow, and how `storage:app` is handled on upgrade (including bulk-upgrade behaviour).
 - Visibility filtering against a genuinely restricted or deleted issue.
 - Retention after uninstall.
 - The `@forge/api` 8.5.0 `getAppContext()` runtime contract and its effect on Confluence classification.
 
-`forge lint` was not run.
+## Forge lint result — 2026-11-12
+
+A local `forge lint` run (CLI 15.0.0, no flags, no login, no deploy, no acknowledgement) exited with code 1. It reported one **approval-level `MAJOR_VERSION_RULE`** finding in `manifest.yml`:
+
+> This deployment triggers a major version upgrade in the default environment because: Change due to scope modification
+
+The finding is relative to the currently deployed default (development) environment. The run most likely used the existing stored Forge session to read that state. The CLI also printed an update notice (15.0.0 to 15.1.0), which was not acted on.
+
+**Confirmed:** the `storage:app` scope change makes the next deployment a major version. **Still unverified:** the installation upgrade and consent flow, and how `storage:app` is handled on upgrade. Development remains 3.1.0, nothing is deployed, and **Phase 2 remains incomplete**.
