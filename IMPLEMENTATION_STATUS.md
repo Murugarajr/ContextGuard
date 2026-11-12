@@ -4,16 +4,26 @@ Updated: 2026-11-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
-## Snapshot-to-snapshot comparison implemented locally — 2026-11-12 (not deployed, uncommitted)
+## Snapshot-to-snapshot comparison live checks — 2026-11-12
 
-**Implemented and verified locally only; NOT deployed and NOT live-verified.** Development remains 4.1.0. Built to the approved design: a **Compare with another snapshot** dropdown on an open snapshot compares it with another saved snapshot of the same release, earlier as "before". See [comparison between two snapshots](docs/RELEASE_SNAPSHOTS.md#comparison-between-two-snapshots).
+**Deployed to development as 4.2.0 and basic live checks passed on 2026-11-12.** Committed and pushed as `913abff`. `forge deploy` ran its own lint with "No issues found" (no MAJOR_VERSION_RULE); the installation stayed on major 4, Up-to-date, with no upgrade needed. See [snapshot-to-snapshot live checks](docs/RELEASE_SNAPSHOTS.md#snapshot-to-snapshot-live-checks--2026-11-12).
+
+- Save, view, compare and delete each made one app call and worked.
+- Comparing snapshot A (no label) with snapshot B (after a test label was added to PAY-2) showed exactly 1 changed field: PAY-2, Labels, "No labels" → "snapshot-pair-test". The earlier snapshot was "before", both save times and ages were shown, and the header said "Neither is current Jira data". The blocker check carried through ("Still blockers: PAY-1").
+- Cleanup: both snapshots deleted, list empty, test label removed; Jira is back to its pre-test state.
+- No `snapshot_storage_failed` or `snapshot_unreadable` event appeared in any log check.
+- **Still unverified live:** a restricted issue, more than 100 combined issue IDs, and partial snapshots. **Phase 2 remains incomplete.**
+
+## Snapshot-to-snapshot comparison implemented locally — 2026-11-12
+
+**Implemented and verified locally** (later deployed and live-checked; see above). Built to the approved design: a **Compare with another snapshot** dropdown on an open snapshot compares it with another saved snapshot of the same release, earlier as "before". See [comparison between two snapshots](docs/RELEASE_SNAPSHOTS.md#comparison-between-two-snapshots).
 
 - No new scopes, egress, permissions, packages or manifest changes; a minor version is expected.
 - 3 to 5 Jira requests (visibility only, split at 100 IDs) and exactly 2 storage reads per compare, pinned by tests. No Jira issue collection; nothing is written.
 - Hidden issues are excluded from both sides and counted once; a partial later snapshot suppresses "no longer in this release"; failures name the earlier or later snapshot.
 - The comparison rendering moved to `SnapshotComparison.tsx`, shared by both comparison kinds.
 - Local checks: **543 tests / 29 files** (32 new), typecheck, lint, format check, build and `git diff --check` pass. Mutation checks on the hidden-issue filter, the before/after ordering, the later-partial guard and the stale-result guard each failed tests and were restored with matching SHA-256.
-- **Still unverified live:** a real change between two snapshots (needs a real Jira edit, which requires separate approval), a genuinely restricted issue, and more than 100 combined issue IDs.
+- At the time, unverified live: a real change between two snapshots, a restricted issue and more than 100 combined issue IDs. The real change has since been checked live (above).
 
 ## Snapshot comparison live checks — 2026-11-12
 

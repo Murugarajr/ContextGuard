@@ -142,7 +142,7 @@ Notes:
 
 ## Comparison between two snapshots
 
-**Status 2026-11-12: implemented and verified locally only. NOT deployed and NOT live-verified.** Development remains 4.1.0.
+**Status 2026-11-12: deployed to development as 4.2.0 (minor; no installation upgrade needed), and the basic live checks passed on 2026-11-12** (see [Snapshot-to-snapshot live checks](#snapshot-to-snapshot-live-checks--2026-11-12)). A restricted issue, more than 100 combined issue IDs and partial snapshots remain unverified live. **Phase 2 remains incomplete.**
 
 When a snapshot is open and the release has at least one other loaded snapshot, a **Compare with another snapshot** dropdown lists the other snapshots by save time (the open one is never offered). Whatever the order of choice, the earlier save is "before" and the later save is "after". With only one snapshot the panel says "Save another snapshot to compare."
 
@@ -163,7 +163,28 @@ The result uses the same layout as the comparison with current Jira data: added,
 
 A comparison that finishes after another snapshot was opened, or after the release changed, is dropped.
 
-**Live verification needs two real snapshots with a real Jira edit between them**, and that edit requires separate approval. A genuinely restricted issue and more than 100 combined issue IDs are also unverified live.
+### Snapshot-to-snapshot live checks — 2026-11-12
+
+Development 4.2.0, Jira project PAY, release **Atlas Payments v4.2** (2 issues, PAY-1 and PAY-2). Source at `913abff`. `forge deploy` ran its own lint with "No issues found", so there was no MAJOR_VERSION_RULE; `forge install list` showed major 4, Up-to-date, and the **Compare with another snapshot** dropdown confirmed 4.2.0 was in use. Each step was approved separately and run once through the UI.
+
+| Step             | Observed                                                                                                                                                                                                                                                                          | App calls    | Closed-code events |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ------------------ |
+| List             | "No saved snapshots for this release."                                                                                                                                                                                                                                            | 1            | —                  |
+| Save A           | Saved 19:06:12, 2 issues; PAY-2 had no labels                                                                                                                                                                                                                                     | 1            | —                  |
+| Jira edit        | Test label `snapshot-pair-test` added to PAY-2                                                                                                                                                                                                                                    | — (Jira)     | —                  |
+| Save B           | Saved 19:08:31, 2 issues                                                                                                                                                                                                                                                          | 1            | —                  |
+| View A           | Banner with age, 2 saved issues; **Compare with another snapshot** dropdown present                                                                                                                                                                                               | 1            | —                  |
+| Compare A with B | "Snapshot saved 19:06:12 (2 minutes ago) compared with snapshot saved 19:08:31 (just now). Neither is current Jira data."; "0 added · 0 no longer in this release · 1 changed · 1 unchanged"; Changed: PAY-2, Labels, "No labels" → "snapshot-pair-test"; "Still blockers: PAY-1" | 1            | none               |
+| Cleanup          | Label removed from PAY-2; B and then A deleted after the in-page "Delete this snapshot for everyone?" prompt; "No saved snapshots for this release."                                                                                                                              | 1 per delete | none               |
+
+Notes:
+
+- The comparison was started from the earlier snapshot (A) and still showed A as "before" and B as "after", with both save times and ages.
+- Jira is back to its pre-test state: PAY-2 has no labels, and its history records the add and remove. Storage holds no snapshot for this release after the checks.
+- Each log check was `forge logs --environment development --since 15m`; every run returned no log lines, so neither `snapshot_storage_failed` nor `snapshot_unreadable` appeared. Logs can arrive late, so each check covers only failures logged by its run.
+- The browser network log showed one app call per ContextGuard action. It also showed Jira's own requests while editing PAY-2, Jira telemetry (`xp.atlassian.com`), and after the last delete a cookie-consent read (`/gateway/api/consenthub/…`), accepted as Atlassian page background traffic. Request and response bodies, tokens and headers were not captured.
+
+**Still unverified live:** a genuinely restricted issue (the hidden path), more than 100 combined issue IDs (the split visibility search), and partial snapshots.
 
 ## Forge lint result — 2026-11-12
 
