@@ -61,6 +61,7 @@ const issues = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(invoke).mockReset();
 });
 afterEach(cleanup);
 
