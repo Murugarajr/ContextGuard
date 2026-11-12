@@ -137,7 +137,7 @@ export class ReleaseSnapshotService {
         logUnreadable(parsed.reason);
         unreadable.push(snapshotId);
       } else {
-        snapshots.push(toSummary(parsed.snapshot));
+        snapshots.push(toSummary(parsed.snapshot, { expireTime: entry.expireTime }));
       }
     }
     snapshots.sort((a, b) => b.savedAt.localeCompare(a.savedAt));

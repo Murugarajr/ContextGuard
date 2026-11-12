@@ -5,6 +5,7 @@ import {
   type SnapshotCoverage,
   type SnapshotIssue,
   type SnapshotSummary,
+  type StorageExpiry,
 } from '../../shared/types/snapshot';
 import { AppError } from '../utils/errors';
 
@@ -169,12 +170,32 @@ export function buildSnapshot(input: {
 export const serializedBytes = (value: unknown): number =>
   new TextEncoder().encode(JSON.stringify(value)).length;
 
-export const toSummary = (snapshot: StoredSnapshot): SnapshotSummary => ({
+/** Storage may round its expiry; anything within one day of the saved expiry is a match. */
+export const STORAGE_EXPIRY_TOLERANCE_MS = DAY_MS;
+
+/** Compares the expiry storage reports with the expiry saved in the snapshot. */
+export function storageExpiryState(
+  expiresAt: string,
+  storeExpireTime: string | undefined,
+): StorageExpiry {
+  const stored = storeExpireTime === undefined ? NaN : Date.parse(storeExpireTime);
+  if (!Number.isFinite(stored)) return 'missing';
+  return Math.abs(stored - Date.parse(expiresAt)) <= STORAGE_EXPIRY_TOLERANCE_MS
+    ? 'confirmed'
+    : 'mismatch';
+}
+
+/** With a storage expiry time (from a listing) the summary says whether storage confirms it. */
+export const toSummary = (
+  snapshot: StoredSnapshot,
+  storage?: { expireTime: string | undefined },
+): SnapshotSummary => ({
   snapshotId: snapshot.snapshotId,
   savedAt: snapshot.savedAt,
   expiresAt: snapshot.expiresAt,
   issueCount: snapshot.issues.length,
   hasMore: snapshot.coverage.hasMore,
+  ...(storage ? { storageExpiry: storageExpiryState(snapshot.expiresAt, storage.expireTime) } : {}),
 });
 
 const pastOrNow = (time: string | undefined, nowMs: number) =>

@@ -72,11 +72,11 @@ The `@forge/api` 8.5.0 changelog says it exposes `remoteInstallationRegion` in `
 
 - Real KVS limits and latency beyond the single 2-issue save, view and delete below.
 - Whether a 429 is what KVS actually returns for its rate limit; no rate-limit or storage error has been observed.
-- Lazy TTL deletion timing.
+- Lazy TTL deletion timing, and actual removal after 90 days. Whether storage reports the requested expiry is checked by the storage-expiry flag (see [Storage expiry check](#storage-expiry-check-pass-1)), which is not yet deployed.
 - How quickly a new snapshot appears in a fresh listing (the check below showed it in the already-loaded list only).
 - The installation consent flow. `forge install list` shows major 4, Up-to-date, but it has no scope column, so the `storage:app` grant is implied by the successful saves rather than shown. How the upgrade prompt was answered was not recorded, and bulk-upgrade behaviour is untested.
 - Visibility filtering against a genuinely restricted or deleted issue.
-- Retention after uninstall.
+- Retention after uninstall. **Decision 2026-11-12: not tested.** It would need the development app uninstalled and reinstalled (scope consent again, Confluence reconnected), so it stays documented as unverified. The app cannot run cleanup code on uninstall.
 - The `@forge/api` 8.5.0 `getAppContext()` runtime contract and its effect on **Confluence target classification**, which has not been observed since the deploy.
 - All existing **Phase 1 gaps** recorded in `IMPLEMENTATION_STATUS.md` remain open.
 
@@ -185,6 +185,24 @@ Notes:
 - The browser network log showed one app call per ContextGuard action. It also showed Jira's own requests while editing PAY-2, Jira telemetry (`xp.atlassian.com`), and after the last delete a cookie-consent read (`/gateway/api/consenthub/…`), accepted as Atlassian page background traffic. Request and response bodies, tokens and headers were not captured.
 
 **Still unverified live:** a genuinely restricted issue (the hidden path), more than 100 combined issue IDs (the split visibility search), and partial snapshots.
+
+## Storage expiry check (Pass 1)
+
+**Status 2026-11-12: implemented and verified locally only. NOT deployed and NOT live-verified.** Development remains 4.2.0.
+
+Every listing already reads the expiry time storage reports for each snapshot. Each listed snapshot now carries a storage-expiry flag comparing that time with the expiry saved in the snapshot:
+
+| Flag        | Meaning                                                      | Shown in the list               |
+| ----------- | ------------------------------------------------------------ | ------------------------------- |
+| `confirmed` | Storage reports an expiry within one day of the saved expiry | nothing extra                   |
+| `missing`   | Storage reports no expiry, or one that cannot be parsed      | "(storage expiry not reported)" |
+| `mismatch`  | Storage reports an expiry more than one day away             | "(storage expiry differs)"      |
+
+A just-saved snapshot has no flag, because a save makes no extra storage read to check it; the next listing sets it. Listings keep their request counts (3 Jira requests and 1 storage listing). A snapshot is still hidden as soon as **either** expiry has passed, whatever the flag. There is no shortened expiry for testing.
+
+**Scale and partial snapshots** needed no code change: both paths already existed. New integration tests run them end to end through the resolvers with real-size data: 100 issues with 255-character summaries and ten labels each stay under 200 KiB; a partial snapshot compared with a 3-page current release takes the partial path (2 pages loaded, "no longer in this release" suppressed, 10 missing issues counted); and two 100-issue snapshots combine to 200 IDs in two visibility searches of 100.
+
+**Live checks still to run, each separately approved:** the storage-expiry flag on one saved snapshot; then, with a test release of more than 100 issues imported by the user, a partial save, a comparison with current data, a membership change, and a snapshot-to-snapshot comparison over more than 100 combined IDs.
 
 ## Forge lint result — 2026-11-12
 

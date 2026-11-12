@@ -325,7 +325,9 @@ export function ReleaseSnapshots({
   const row = (summary: SnapshotSummary) => (
     <li key={summary.snapshotId}>
       Saved {time(summary.savedAt)} ({snapshotAge(summary.savedAt, now())}) · {summary.issueCount}{' '}
-      issues{summary.hasMore ? ' (partial)' : ''} · expires {time(summary.expiresAt)}{' '}
+      issues{summary.hasMore ? ' (partial)' : ''} · expires {time(summary.expiresAt)}
+      {summary.storageExpiry === 'missing' && ' (storage expiry not reported)'}
+      {summary.storageExpiry === 'mismatch' && ' (storage expiry differs)'}{' '}
       <button className="link" onClick={() => void open(summary.snapshotId)}>
         View
       </button>

@@ -27,12 +27,19 @@ export type SnapshotCoverage = {
   lastCollectedAt: string;
 };
 
+/** Whether storage reports the expiry the app asked for: within one day of the saved expiry
+ * ("confirmed"), none or an unparsable time ("missing"), or a different time ("mismatch"). */
+export type StorageExpiry = 'confirmed' | 'missing' | 'mismatch';
+
 export type SnapshotSummary = {
   snapshotId: string;
   savedAt: string;
   expiresAt: string;
   issueCount: number;
   hasMore: boolean;
+  /** Set by a listing, which reads storage metadata. Absent on a just-saved snapshot: a save
+   * makes no extra storage read to check it. */
+  storageExpiry?: StorageExpiry;
 };
 
 export type SnapshotStorageFailure = 'storage-unavailable' | 'rate-limited';

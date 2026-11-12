@@ -4,6 +4,17 @@ Updated: 2026-11-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Phase 2 Pass 1 (snapshot hardening) implemented locally — 2026-11-12 (not deployed, uncommitted)
+
+**Implemented and verified locally only; NOT deployed and NOT live-verified.** Development remains 4.2.0. Pass 1 of the staged Phase 2 completion covers retention, uninstall, scale and partial snapshots. See [storage expiry check](docs/RELEASE_SNAPSHOTS.md#storage-expiry-check-pass-1).
+
+- **Retention:** each listed snapshot now carries a storage-expiry flag (`confirmed`, `missing` or `mismatch`, with a one-day tolerance), shown as a list note when not confirmed. No extra requests; expired snapshots are still hidden by either date. Actual 90-day removal and lazy-deletion timing remain unverified.
+- **Uninstall:** not tested by decision (it would need an uninstall and reinstall with consent); documented as unverified.
+- **Scale and partial:** no code change needed; new end-to-end integration tests through the resolvers cover real-size data under 200 KiB, a 3-page partial comparison, and 200 combined IDs in two visibility searches.
+- No new scopes, egress, permissions, packages or manifest changes; a minor version is expected.
+- Local checks: see the Pass 1 report. Mutation checks on the expiry tolerance and the missing-expiry case each failed tests and were restored with matching SHA-256.
+- **Live checks still to run, each separately approved:** the expiry flag on one saved snapshot, and scale and partial checks with a user-imported test release of more than 100 issues. A restricted issue remains out of scope. **Phase 2 remains incomplete.**
+
 ## Snapshot-to-snapshot comparison live checks — 2026-11-12
 
 **Deployed to development as 4.2.0 and basic live checks passed on 2026-11-12.** Committed and pushed as `913abff`. `forge deploy` ran its own lint with "No issues found" (no MAJOR_VERSION_RULE); the installation stayed on major 4, Up-to-date, with no upgrade needed. See [snapshot-to-snapshot live checks](docs/RELEASE_SNAPSHOTS.md#snapshot-to-snapshot-live-checks--2026-11-12).
