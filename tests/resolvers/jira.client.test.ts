@@ -102,6 +102,22 @@ describe('Jira transport', () => {
     expect(requestJira).toHaveBeenCalledTimes(1);
   });
 
+  it('re-checks snapshot visibility with one asUser ID-only search of at most 100 results', async () => {
+    const payload = { issues: [{ id: '101' }], isLast: true };
+    requestJira.mockResolvedValue({ ok: true, status: 200, json: async () => payload });
+    await expect(jiraReader.searchIds('project = 100 AND id in (101)')).resolves.toBe(payload);
+    expect(asUser).toHaveBeenCalledTimes(1);
+    expect(asApp).not.toHaveBeenCalled();
+    const [path, options] = requestJira.mock.calls[0]!;
+    expect(path).toBe('/rest/api/3/search/jql');
+    expect(options.method).toBe('POST');
+    expect(JSON.parse(options.body)).toEqual({
+      jql: 'project = 100 AND id in (101)',
+      maxResults: 100,
+      fields: ['id'],
+    });
+  });
+
   it('converts an unreadable serverInfo body into a fixed UPSTREAM_ERROR', async () => {
     const json = vi.fn().mockRejectedValue(new SyntaxError('SENTINELBODY unexpected token'));
     requestJira.mockResolvedValue({ ok: true, status: 200, json });

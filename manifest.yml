@@ -16,6 +16,7 @@ permissions:
   scopes:
     - read:jira-work
     - read:page:confluence
+    - storage:app
 app:
   compatibility:
     jira:

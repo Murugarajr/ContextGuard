@@ -1,4 +1,5 @@
 import type {
+  ReleaseIssue,
   ReleaseIssuesPage,
   ReleaseOption,
   ReleaseOptionsPage,
@@ -161,6 +162,56 @@ export class JiraReleaseCollector {
         'This supported same-site reference is unavailable in the collected issue description.',
       );
     return { state: 'available' as const, reference, origin };
+  }
+
+  /** Project access and release scope as the invoking user: exactly three Jira requests. */
+  async snapshotScope(projectId: string, selection: ReleaseSelection) {
+    await assertProjectAccess(this.jira, projectId);
+    return this.releaseScope(projectId, selection);
+  }
+
+  /** Collects at most `maxPages` search pages (50 issues each), one Jira request per page.
+   * Call only after snapshotScope, which supplies the server-built release clause. */
+  async snapshotIssues(projectId: string, clause: string, maxPages: number) {
+    const issues = new Map<string, ReleaseIssue>();
+    let token: string | undefined;
+    let pagesRetrieved = 0;
+    let firstCollectedAt = '';
+    let lastCollectedAt = '';
+    do {
+      const page = await this.jira.search(
+        `project = ${projectId} AND ${clause} ORDER BY key ASC`,
+        token,
+      );
+      const collectedAt = new Date().toISOString();
+      if (pagesRetrieved === 0) firstCollectedAt = collectedAt;
+      lastCollectedAt = collectedAt;
+      for (const issue of page.issues) issues.set(issue.id, normalizeJiraIssue(issue, collectedAt));
+      token = nextCursor(page, token);
+      pagesRetrieved++;
+    } while (token !== undefined && pagesRetrieved < maxPages);
+    return {
+      issues: [...issues.values()],
+      pagesRetrieved,
+      hasMore: token !== undefined,
+      firstCollectedAt,
+      lastCollectedAt,
+    };
+  }
+
+  /** One ID-only search as the invoking user. Fails closed unless Jira confirms a complete result. */
+  async visibleIssueIds(projectId: string, ids: readonly string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    if (ids.length > 100 || !ids.every((id) => /^[1-9]\d{0,19}$/.test(id)))
+      throw new AppError('UPSTREAM_ERROR', 'The saved issue list is invalid.');
+    const page = await this.jira.searchIds(`project = ${projectId} AND id in (${ids.join(',')})`);
+    if (page.isLast !== true || !Array.isArray(page.issues))
+      throw new AppError(
+        'UPSTREAM_ERROR',
+        'Jira could not confirm which saved issues you can still see. Try again.',
+      );
+    const requested = new Set(ids);
+    return new Set(page.issues.map((item) => item.id).filter((id) => requested.has(id)));
   }
 
   private async releaseScope(projectId: string, selection: ReleaseSelection) {

@@ -95,4 +95,12 @@ export const jiraReader: JiraReader = {
         }),
       }),
     ),
+  searchIds: async (jql) =>
+    read(
+      await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+        method: 'POST',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jql, maxResults: 100, fields: ['id'] }),
+      }),
+    ),
 };

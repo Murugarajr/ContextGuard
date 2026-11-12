@@ -48,4 +48,8 @@ export interface JiraReader {
   version(id: string): Promise<JiraVersion>;
   issue(id: string): Promise<JiraIssueData>;
   search(jql: string, nextPageToken?: string): Promise<SearchPage>;
+  /** One ID-only search returning at most 100 issues; used to re-check snapshot visibility. */
+  searchIds(jql: string): Promise<IdSearchPage>;
 }
+
+export type IdSearchPage = { issues: { id: string }[]; isLast?: boolean; nextPageToken?: string };

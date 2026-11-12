@@ -37,5 +37,6 @@ export function makeJira(): JiraReader {
       fields: { ...issue.fields, issuetype: { id: '9', name: 'Epic', hierarchyLevel: 1 } },
     }),
     search: vi.fn().mockResolvedValue({ issues: [issue], isLast: true }),
+    searchIds: vi.fn().mockResolvedValue({ issues: [{ id: issue.id }], isLast: true }),
   };
 }
