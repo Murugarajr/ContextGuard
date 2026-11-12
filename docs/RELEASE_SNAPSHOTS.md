@@ -95,7 +95,7 @@ The browser network log showed no other app calls; request and response bodies, 
 
 ## Comparison with current Jira data
 
-**Status 2026-11-12: implemented and verified locally only. NOT deployed and NOT live-verified.** Development remains 4.0.0.
+**Status 2026-11-12: deployed to development as 4.1.0 (minor; no installation upgrade needed), and the basic live checks passed on 2026-11-12** (see [Comparison live checks](#comparison-live-checks--2026-11-12)). The partial and hidden paths remain unverified live. **Phase 2 remains incomplete.**
 
 An open snapshot has a **Compare with current** button. The backend re-checks access, reads the snapshot (1 storage read), collects the release again as the invoking user (1 or 2 search pages), and only when saved issues are missing from those pages runs one ID-only visibility search. That is **4 to 6 Jira requests**, pinned by tests. The current issues pass through the same allowed-field copy as a save, so no person, description or comment data is returned. Nothing is written to storage.
 
@@ -117,7 +117,28 @@ Issues are matched by ID. The result shows:
 
 The header always shows both timestamps: "Snapshot saved <time> (<age>) compared with Jira collected <time>", with a note that Jira search may lag recent edits. A comparison that finishes after another snapshot was opened, or after the release changed, is dropped.
 
-**Live verification needs a real Jira edit** (for example a label change on a test issue) to show a change; that edit requires separate approval. Latency, index lag, a genuinely restricted issue and more than two pages of current issues are also unverified.
+### Comparison live checks — 2026-11-12
+
+Development 4.1.0, Jira project PAY, release **Atlas Payments v4.2** (2 issues, PAY-1 and PAY-2). Source at `c31cc75`. `forge deploy` ran its own lint with "No issues found", so there was no MAJOR_VERSION_RULE; `forge install list` showed major 4, Up-to-date, and the **Compare with current** button confirmed 4.1.0 was in use. Each step was approved separately and run once through the UI.
+
+| Step                      | Observed                                                                                                                                                                         | App calls | Closed-code events |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------ |
+| List                      | "No saved snapshots for this release."                                                                                                                                           | 1         | not checked        |
+| Save                      | Saved 18:25:09, 2 issues, 90-day expiry                                                                                                                                          | 1         | not checked        |
+| View                      | Banner with age, "2 saved issues shown", "Unresolved release blocker: PAY-1 (as of the snapshot)", **Compare with current** button present                                       | 1         | not checked        |
+| Compare, no edit          | Both timestamps; "0 added · 0 no longer in this release · 0 changed · 2 unchanged"; "No differences between the snapshot and the issues collected now."; "Still blockers: PAY-1" | 1         | none               |
+| Compare after a Jira edit | A test label `snapshot-compare-test` was added to PAY-2. Both timestamps; "1 changed · 1 unchanged"; Changed: PAY-2, Labels, "No labels" → "snapshot-compare-test"               | 1         | none (2 checks)    |
+| Delete                    | In-page "Delete this snapshot for everyone?" prompt; then "Snapshot deleted." and "No saved snapshots for this release."                                                         | 1         | none               |
+
+Notes:
+
+- The test label was removed again after the comparison. PAY-2 has no labels, as before; its Jira history records the add and remove.
+- Jira search reflected the label edit within about a minute.
+- Each log check was `forge logs --environment development --since 15m`; every run returned no log lines at all. Logs can arrive late, so each check covers only failures logged by its run.
+- The browser network log showed one app call per action. It also showed Forge context-token refreshes, Jira's own telemetry (`xp.atlassian.com`), and after the delete one Jira gateway GET to a different persisted query, accepted as Jira page background traffic. Request and response bodies, tokens and headers were not captured.
+- Storage holds no snapshot for this release after the checks.
+
+**Still unverified live:** comparison with more than 2 pages of current issues (the partial path), a genuinely restricted issue (the hidden path), latency at scale, and Jira index lag under load.
 
 ## Forge lint result — 2026-11-12
 

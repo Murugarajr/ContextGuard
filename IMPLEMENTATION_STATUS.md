@@ -4,15 +4,31 @@ Updated: 2026-11-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
-## Snapshot comparison implemented locally — 2026-11-12 (not deployed, uncommitted)
+## Snapshot comparison live checks — 2026-11-12
 
-**Implemented and verified locally only; NOT deployed and NOT live-verified.** Development remains 4.0.0, so comparison is not available on any site. Built to the approved design: a **Compare with current** button on an open snapshot compares it with a fresh collection made as the invoking user, and the result is shown but never stored. See [release snapshots](docs/RELEASE_SNAPSHOTS.md#comparison-with-current-jira-data).
+**Deployed to development as 4.1.0 and basic live checks passed on 2026-11-12.** Committed and pushed as `c31cc75`. `forge deploy` ran its own lint with "No issues found" (no MAJOR_VERSION_RULE); the installation stayed on major 4, Up-to-date, with no upgrade needed. See [comparison live checks](docs/RELEASE_SNAPSHOTS.md#comparison-live-checks--2026-11-12).
 
-- No new scopes, egress, permissions, packages or manifest changes. A minor version is expected but unconfirmed: `forge lint` was not run.
+| Step                      | Result                                                                   | App calls | Closed-code events |
+| ------------------------- | ------------------------------------------------------------------------ | --------- | ------------------ |
+| Version                   | **Compare with current** button present, so 4.1.0 is in use              | —         | —                  |
+| List                      | Empty, as expected                                                       | 1         | —                  |
+| Save                      | Saved 18:25:09, 2 issues                                                 | 1         | —                  |
+| View                      | Banner, 2 issues, PAY-1 blocker "(as of the snapshot)"                   | 1         | —                  |
+| Compare with no edit      | "No differences…", both timestamps, 2 unchanged, "Still blockers: PAY-1" | 1         | None               |
+| Compare after PAY-2 label | "1 changed": PAY-2, Labels, No labels → snapshot-compare-test            | 1         | None (2 checks)    |
+| Delete                    | In-page prompt, then "Snapshot deleted.", list empty                     | 1         | None               |
+
+The test label was removed from PAY-2 afterwards. **Still unverified live:** comparison with more than 2 pages of current issues, a genuinely restricted issue, latency at scale, and Jira index lag under load. **Phase 2 remains incomplete.**
+
+## Snapshot comparison implemented locally — 2026-11-12
+
+**Implemented and verified locally** (later deployed and live-checked; see above). Built to the approved design: a **Compare with current** button on an open snapshot compares it with a fresh collection made as the invoking user, and the result is shown but never stored. See [release snapshots](docs/RELEASE_SNAPSHOTS.md#comparison-with-current-jira-data).
+
+- No new scopes, egress, permissions, packages or manifest changes. The deploy confirmed a minor version (4.1.0).
 - 4 to 6 Jira requests and 1 storage read per compare, pinned by tests.
 - Partial current coverage suppresses "no longer in this release"; hidden issues are counted, never shown; a failed collection shows an explicit error and no partial comparison.
 - Local checks: **511 tests / 27 files** (44 new), typecheck, lint, format check, build and `git diff --check` pass. Mutation checks on the coverage guard, the hidden-issue filter, change detection and the stale-response guard each failed tests and were restored with matching SHA-256.
-- **Still unverified live:** real change detection (needs a real Jira edit, which requires separate approval), latency, Jira index lag, a genuinely restricted issue, and more than two pages of current issues.
+- At the time, unverified live: change detection, latency, Jira index lag, a restricted issue and more than two pages. Change detection has since been checked live (above).
 
 ## Release snapshots implemented locally — 2026-11-12 (not deployed, uncommitted)
 
