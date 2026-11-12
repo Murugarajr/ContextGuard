@@ -34,7 +34,15 @@ async function read<T>(response: {
 /** All Jira calls deliberately use the invoking user; never elevate to asApp(). */
 export const jiraReader: JiraReader = {
   project: async (id) => read(await api.asUser().requestJira(route`/rest/api/3/project/${id}`)),
-  serverInfo: async () => read(await api.asUser().requestJira(route`/rest/api/3/serverInfo`)),
+  serverInfo: async () => {
+    try {
+      return await read(await api.asUser().requestJira(route`/rest/api/3/serverInfo`));
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      // Transport rejection or an unreadable body is a lookup failure; its detail is never kept.
+      throw new AppError('UPSTREAM_ERROR', 'Jira site metadata could not be read.');
+    }
+  },
   permissions: async (id) =>
     read(
       await api

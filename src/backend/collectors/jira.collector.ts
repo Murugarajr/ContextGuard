@@ -133,15 +133,22 @@ export class JiraReleaseCollector {
     if (!issue || issue.fields.project?.id !== projectId)
       throw new AppError('NOT_FOUND', 'The selected issue is unavailable in this release.');
     // Trusted site identity comes only from Jira instance metadata read after the full preflight.
+    // Logs carry closed codes only: never the URL, its parts, an error message or an identifier.
     let info: unknown;
     try {
       info = await this.jira.serverInfo();
-    } catch {
-      /* A failed lookup is reported explicitly; no origin is guessed and no cause is inferred. */
+    } catch (error) {
+      // The client converts every real lookup failure to an AppError; anything else is a bug.
+      if (!(error instanceof AppError)) throw error;
+      console.error(JSON.stringify({ event: 'site_lookup_failed', code: error.code }));
       return { state: 'site-lookup-failed' as const };
     }
-    const origin = trustedSiteOrigin(info);
-    if (!origin) return { state: 'site-unavailable' as const };
+    const site = trustedSiteOrigin(info);
+    if (!site.ok) {
+      console.error(JSON.stringify({ event: 'site_identity_rejected', reason: site.reason }));
+      return { state: 'site-unavailable' as const };
+    }
+    const origin = site.origin;
     const normalized = normalizeJiraIssue(issue, new Date().toISOString());
     const references = scopeDescriptionReferences(normalized.descriptionReferences, origin);
     const reference =

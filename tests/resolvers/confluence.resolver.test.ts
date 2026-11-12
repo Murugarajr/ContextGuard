@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { AppError } from '../../src/backend/utils/errors';
 import { createContextHandlers } from '../../src/backend/resolvers/context.resolver';
 import { JiraReleaseCollector } from '../../src/backend/collectors/jira.collector';
@@ -9,6 +9,16 @@ import { document, textLink, pageUrl, siteUrl } from '../fixtures/descriptions';
 
 const context = { accountId: 'user-1', cloudId: 'cloud-1', extension: { project: { id: '100' } } };
 const payload = { release: { kind: 'version', id: '42' }, issueId: '101', pageId: '123' };
+
+let log: MockInstance<typeof console.error>;
+beforeEach(() => {
+  log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+afterEach(() => {
+  log.mockRestore();
+});
+const loggedText = () => JSON.stringify(log.mock.calls);
+
 function setup() {
   const jira = makeJira(),
     transport = makeConfluence(),
@@ -75,6 +85,7 @@ describe('selected Confluence reference resolver authorization', () => {
     expect(jira.serverInfo).toHaveBeenCalledWith();
     expect(transport.read).toHaveBeenCalledTimes(3);
     expect(vi.mocked(transport.read).mock.calls.filter((c) => c[0] === 'page')).toHaveLength(1);
+    expect(log).not.toHaveBeenCalled();
   });
   it.each(['issueId', 'pageId'] as const)(
     'rejects invalid %s before Jira/Confluence reads',
@@ -135,48 +146,114 @@ describe('selected Confluence reference resolver authorization', () => {
     expect(transport.read).not.toHaveBeenCalled();
   });
   it.each([
-    ['absent baseUrl', {}],
-    ['non-object metadata', siteUrl],
-    ['non-string baseUrl', { baseUrl: 123 }],
-    ['unparsable baseUrl', { baseUrl: 'not a url' }],
-    ['HTTP', { baseUrl: 'http://contextguard-dev.atlassian.net' }],
-    ['credentials', { baseUrl: 'https://user:secret@contextguard-dev.atlassian.net' }],
-    ['non-root path', { baseUrl: `${siteUrl}/jira` }],
-    ['query', { baseUrl: `${siteUrl}/?x=1` }],
-    ['fragment', { baseUrl: `${siteUrl}/#section` }],
-    ['port', { baseUrl: 'https://contextguard-dev.atlassian.net:8443' }],
-    ['gateway-shaped baseUrl', { baseUrl: 'https://api.atlassian.com/ex/jira/cloud-1' }],
-    ['project self is never a substitute', { self: `${siteUrl}/rest/api/3/project/100` }],
-  ])('returns site-unavailable for %s without requesting Confluence', async (_name, info) => {
+    ['absent baseUrl', {}, 'missing'],
+    ['non-object metadata', siteUrl, 'not-object'],
+    ['non-string baseUrl', { baseUrl: 123 }, 'not-string'],
+    ['unparsable baseUrl', { baseUrl: 'not a url' }, 'unparsable'],
+    ['HTTP', { baseUrl: 'http://contextguard-dev.atlassian.net' }, 'not-https'],
+    [
+      'credentials',
+      { baseUrl: 'https://user:secret@contextguard-dev.atlassian.net' },
+      'credentials',
+    ],
+    ['non-root path', { baseUrl: `${siteUrl}/jira` }, 'path'],
+    ['query', { baseUrl: `${siteUrl}/?x=1` }, 'query'],
+    ['fragment', { baseUrl: `${siteUrl}/#section` }, 'fragment'],
+    ['port', { baseUrl: 'https://contextguard-dev.atlassian.net:8443' }, 'port'],
+    ['gateway-shaped baseUrl', { baseUrl: 'https://api.atlassian.com/ex/jira/cloud-1' }, 'path'],
+    [
+      'project self is never a substitute',
+      { self: `${siteUrl}/rest/api/3/project/100` },
+      'missing',
+    ],
+  ])(
+    'returns site-unavailable for %s without requesting Confluence',
+    async (_name, info, reason) => {
+      const { get, jira, transport, connection } = setup();
+      vi.mocked(jira.serverInfo).mockResolvedValue(info);
+      const result = await get();
+      expect(result).toMatchObject({
+        ok: true,
+        data: {
+          pageId: '123',
+          reference: null,
+          page: { state: 'unavailable', reason: 'site-unavailable' },
+          labels: { state: 'not-requested' },
+          versions: { state: 'not-requested' },
+        },
+      });
+      if (!result.ok) throw new Error('Expected a returned collection');
+      expect(result.data.attemptedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+      expect(JSON.stringify(result.data)).not.toContain('collectedAt');
+      expect(jira.serverInfo).toHaveBeenCalledTimes(1);
+      expect(connection).not.toHaveBeenCalled();
+      expect(transport.read).not.toHaveBeenCalled();
+      expect(log.mock.calls).toEqual([
+        [JSON.stringify({ event: 'site_identity_rejected', reason })],
+      ]);
+    },
+  );
+  it.each([
+    [
+      'path, query and fragment',
+      'https://SENTINELHOST.atlassian.net/SENTINELPATH?SENTINELQUERY=1#SENTINELFRAG',
+      'path',
+    ],
+    ['credentials', 'https://SENTINELUSER:SENTINELPASS@SENTINELHOST.atlassian.net', 'credentials'],
+    ['an unparsable value', 'SENTINELHOST SENTINELPATH not a url', 'unparsable'],
+  ])(
+    'logs only the reason code for a rejected %s baseUrl, never any URL value',
+    async (_name, baseUrl, reason) => {
+      const { get, jira } = setup();
+      vi.mocked(jira.serverInfo).mockResolvedValue({ baseUrl });
+      const result = await get();
+      expect(result).toMatchObject({
+        ok: true,
+        data: { page: { state: 'unavailable', reason: 'site-unavailable' } },
+      });
+      expect(log.mock.calls).toEqual([
+        [JSON.stringify({ event: 'site_identity_rejected', reason })],
+      ]);
+      // The URL parser lowercases hosts, so compare case-insensitively.
+      for (const sentinel of [
+        'SENTINELHOST',
+        'SENTINELPATH',
+        'SENTINELQUERY',
+        'SENTINELFRAG',
+        'SENTINELUSER',
+        'SENTINELPASS',
+      ]) {
+        expect(loggedText().toLowerCase()).not.toContain(sentinel.toLowerCase());
+        expect(JSON.stringify(result).toLowerCase()).not.toContain(sentinel.toLowerCase());
+      }
+      expect(loggedText().toLowerCase()).not.toContain('sentinel');
+    },
+  );
+  it('lets an unexpected serverInfo error surface as a resolver failure, not site-lookup-failed', async () => {
     const { get, jira, transport, connection } = setup();
-    vi.mocked(jira.serverInfo).mockResolvedValue(info);
+    vi.mocked(jira.serverInfo).mockRejectedValue(new TypeError('SENTINELBUG unexpected detail'));
     const result = await get();
-    expect(result).toMatchObject({
-      ok: true,
-      data: {
-        pageId: '123',
-        reference: null,
-        page: { state: 'unavailable', reason: 'site-unavailable' },
-        labels: { state: 'not-requested' },
-        versions: { state: 'not-requested' },
-      },
+    expect(result).toEqual({
+      ok: false,
+      error: { code: 'UPSTREAM_ERROR', message: 'Jira could not be reached. Try again.' },
     });
-    if (!result.ok) throw new Error('Expected a returned collection');
-    expect(result.data.attemptedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-    expect(JSON.stringify(result.data)).not.toContain('collectedAt');
+    expect(log.mock.calls).toEqual([
+      [JSON.stringify({ event: 'resolver_failed', code: 'UPSTREAM_ERROR' })],
+    ]);
+    expect(loggedText()).not.toContain('site_lookup_failed');
+    expect(loggedText() + JSON.stringify(result)).not.toContain('SENTINEL');
     expect(jira.serverInfo).toHaveBeenCalledTimes(1);
     expect(connection).not.toHaveBeenCalled();
     expect(transport.read).not.toHaveBeenCalled();
   });
   it.each([
-    ['PERMISSION_DENIED', new AppError('PERMISSION_DENIED', 'denied')],
-    ['NOT_FOUND', new AppError('NOT_FOUND', 'missing')],
-    ['RATE_LIMITED', new AppError('RATE_LIMITED', 'limited')],
-    ['UPSTREAM_ERROR', new AppError('UPSTREAM_ERROR', 'upstream')],
-    ['an uncoded transport error', new Error('private transport detail')],
-  ])(
+    ['PERMISSION_DENIED', new AppError('PERMISSION_DENIED', 'SENTINELMESSAGE denied')],
+    ['NOT_FOUND', new AppError('NOT_FOUND', 'SENTINELMESSAGE missing')],
+    ['RATE_LIMITED', new AppError('RATE_LIMITED', 'SENTINELMESSAGE limited')],
+    ['UPSTREAM_ERROR', new AppError('UPSTREAM_ERROR', 'SENTINELMESSAGE upstream')],
+  ] as const)(
     'reports an explicit site-lookup-failed state when serverInfo rejects with %s',
-    async (_name, error) => {
+    async (code, error) => {
       const { get, jira, transport, connection } = setup();
       vi.mocked(jira.serverInfo).mockRejectedValue(error);
       const result = await get();
@@ -193,7 +270,9 @@ describe('selected Confluence reference resolver authorization', () => {
       if (!result.ok) throw new Error('Expected a returned collection');
       expect(result.data.attemptedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
       expect(JSON.stringify(result.data)).not.toContain('collectedAt');
-      expect(JSON.stringify(result)).not.toContain('private transport detail');
+      expect(JSON.stringify(result)).not.toContain('SENTINEL');
+      expect(log.mock.calls).toEqual([[JSON.stringify({ event: 'site_lookup_failed', code })]]);
+      expect(loggedText()).not.toContain('SENTINEL');
       expect(jira.serverInfo).toHaveBeenCalledTimes(1);
       expect(connection).not.toHaveBeenCalled();
       expect(transport.read).not.toHaveBeenCalled();
@@ -211,5 +290,6 @@ describe('selected Confluence reference resolver authorization', () => {
     );
     expect(jira.serverInfo).toHaveBeenCalledTimes(1);
     expect(vi.mocked(transport.read).mock.calls.filter((c) => c[0] === 'page')).toHaveLength(1);
+    expect(log).not.toHaveBeenCalled();
   });
 });

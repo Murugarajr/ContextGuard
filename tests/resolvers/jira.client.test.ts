@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { jiraReader } from '../../src/backend/collectors/jira.client';
+import { JiraReleaseCollector } from '../../src/backend/collectors/jira.collector';
+import { AppError } from '../../src/backend/utils/errors';
+import { makeJira } from '../fixtures/jira';
 
 const { requestJira, asUser, asApp } = vi.hoisted(() => {
   const requestJira = vi.fn();
@@ -83,4 +86,89 @@ describe('Jira transport', () => {
     expect(requestJira).toHaveBeenCalledTimes(1);
     expect(requestJira.mock.calls[0]).toEqual(['/rest/api/3/serverInfo']);
   });
+
+  it.each([
+    ['an uncoded transport error', new Error('SENTINELTRANSPORT private transport detail')],
+    ['a fetch TypeError', new TypeError('SENTINELTRANSPORT fetch failed')],
+  ])('converts %s from serverInfo into a fixed UPSTREAM_ERROR', async (_name, failure) => {
+    requestJira.mockRejectedValue(failure);
+    const error = await jiraReader.serverInfo().catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(AppError);
+    expect(error).toMatchObject({
+      code: 'UPSTREAM_ERROR',
+      message: 'Jira site metadata could not be read.',
+    });
+    expect(JSON.stringify(error) + String(error)).not.toContain('SENTINEL');
+    expect(requestJira).toHaveBeenCalledTimes(1);
+  });
+
+  it('converts an unreadable serverInfo body into a fixed UPSTREAM_ERROR', async () => {
+    const json = vi.fn().mockRejectedValue(new SyntaxError('SENTINELBODY unexpected token'));
+    requestJira.mockResolvedValue({ ok: true, status: 200, json });
+    const error = await jiraReader.serverInfo().catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(AppError);
+    expect(error).toMatchObject({
+      code: 'UPSTREAM_ERROR',
+      message: 'Jira site metadata could not be read.',
+    });
+    expect(String(error)).not.toContain('SENTINEL');
+    expect(json).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('serverInfo lookup failures through the collector', () => {
+  let log: MockInstance<typeof console.error>;
+  beforeEach(() => {
+    log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    log.mockRestore();
+  });
+
+  const failures: [string, () => void, string][] = [
+    [
+      'HTTP 401',
+      () => requestJira.mockResolvedValue({ ok: false, status: 401 }),
+      'PERMISSION_DENIED',
+    ],
+    [
+      'HTTP 403',
+      () => requestJira.mockResolvedValue({ ok: false, status: 403 }),
+      'PERMISSION_DENIED',
+    ],
+    ['HTTP 404', () => requestJira.mockResolvedValue({ ok: false, status: 404 }), 'NOT_FOUND'],
+    ['HTTP 429', () => requestJira.mockResolvedValue({ ok: false, status: 429 }), 'RATE_LIMITED'],
+    ['HTTP 500', () => requestJira.mockResolvedValue({ ok: false, status: 500 }), 'UPSTREAM_ERROR'],
+    ['HTTP 503', () => requestJira.mockResolvedValue({ ok: false, status: 503 }), 'UPSTREAM_ERROR'],
+    [
+      'transport rejection',
+      () => requestJira.mockRejectedValue(new TypeError('SENTINELTRANSPORT fetch failed')),
+      'UPSTREAM_ERROR',
+    ],
+    [
+      'json() failure',
+      () =>
+        requestJira.mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: () => Promise.reject(new SyntaxError('SENTINELBODY unexpected token')),
+        }),
+      'UPSTREAM_ERROR',
+    ],
+  ];
+
+  it.each(failures)(
+    'delivers %s to the collector as an AppError and ends as site-lookup-failed',
+    async (_name, arrange, code) => {
+      arrange();
+      const serverInfo = vi.fn(() => jiraReader.serverInfo());
+      const collector = new JiraReleaseCollector({ ...makeJira(), serverInfo });
+      const result = await collector.reference('100', { kind: 'version', id: '42' }, '101', '123');
+      expect(result).toEqual({ state: 'site-lookup-failed' });
+      expect(serverInfo).toHaveBeenCalledTimes(1);
+      await expect(serverInfo.mock.results[0]!.value).rejects.toBeInstanceOf(AppError);
+      expect(log.mock.calls).toEqual([[JSON.stringify({ event: 'site_lookup_failed', code })]]);
+      expect(JSON.stringify(log.mock.calls).toLowerCase()).not.toContain('sentinel');
+    },
+  );
 });

@@ -28,27 +28,45 @@ export async function assertProjectAccess(jira: JiraReader, projectId: string) {
   return project;
 }
 
-/** Validate Jira instance metadata into a trusted HTTPS site origin; never salvage a partial URL. */
-export function trustedSiteOrigin(value: unknown): string | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+/** Closed reason codes for a rejected site identity; they never carry any part of the URL. */
+export type SiteOriginRejection =
+  | 'not-object'
+  | 'missing'
+  | 'not-string'
+  | 'too-long'
+  | 'unparsable'
+  | 'not-https'
+  | 'credentials'
+  | 'path'
+  | 'query'
+  | 'fragment'
+  | 'port';
+
+export type SiteOriginCheck =
+  { ok: true; origin: string } | { ok: false; reason: SiteOriginRejection };
+
+const rejected = (reason: SiteOriginRejection): SiteOriginCheck => ({ ok: false, reason });
+
+/** Validate Jira instance metadata into a trusted HTTPS site origin; never salvage a partial URL.
+ * The first failing rule is reported, in a fixed order. */
+export function trustedSiteOrigin(value: unknown): SiteOriginCheck {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    return rejected('not-object');
   const { baseUrl } = value as { baseUrl?: unknown };
-  if (typeof baseUrl !== 'string' || baseUrl.length === 0 || baseUrl.length > 2048)
-    return undefined;
+  if (baseUrl === undefined || baseUrl === '') return rejected('missing');
+  if (typeof baseUrl !== 'string') return rejected('not-string');
+  if (baseUrl.length > 2048) return rejected('too-long');
   let url: URL;
   try {
     url = new URL(baseUrl);
   } catch {
-    return undefined;
+    return rejected('unparsable');
   }
-  if (
-    url.protocol !== 'https:' ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash ||
-    url.pathname !== '/' ||
-    url.port !== ''
-  )
-    return undefined;
-  return url.origin;
+  if (url.protocol !== 'https:') return rejected('not-https');
+  if (url.username || url.password) return rejected('credentials');
+  if (url.pathname !== '/') return rejected('path');
+  if (url.search) return rejected('query');
+  if (url.hash) return rejected('fragment');
+  if (url.port !== '') return rejected('port');
+  return { ok: true, origin: url.origin };
 }

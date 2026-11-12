@@ -33,20 +33,60 @@ describe('trustedSiteOrigin', () => {
     const url = new URL(baseUrl);
     expect(url.username).toBe('user');
     expect(url.password).toBe('');
-    expect(trustedSiteOrigin({ baseUrl })).toBeUndefined();
+    expect(trustedSiteOrigin({ baseUrl })).toEqual({ ok: false, reason: 'credentials' });
+  });
+
+  it('rejects a password without a username', () => {
+    const baseUrl = 'https://:pw@example.com/';
+    const url = new URL(baseUrl);
+    expect(url.username).toBe('');
+    expect(url.password).toBe('pw');
+    expect(trustedSiteOrigin({ baseUrl })).toEqual({ ok: false, reason: 'credentials' });
   });
 
   it('accepts an otherwise-valid root origin at exactly 2048 characters', () => {
     const baseUrl = rootOriginOfLength(2048);
     expect(baseUrl).toHaveLength(2048);
     expectOtherwiseValidRoot(baseUrl);
-    expect(trustedSiteOrigin({ baseUrl })).toBe(baseUrl);
+    expect(trustedSiteOrigin({ baseUrl })).toEqual({ ok: true, origin: baseUrl });
   });
 
   it('rejects an otherwise-valid root origin at 2049 characters', () => {
     const baseUrl = rootOriginOfLength(2049);
     expect(baseUrl).toHaveLength(2049);
     expectOtherwiseValidRoot(baseUrl);
-    expect(trustedSiteOrigin({ baseUrl })).toBeUndefined();
+    expect(trustedSiteOrigin({ baseUrl })).toEqual({ ok: false, reason: 'too-long' });
+  });
+
+  it.each([
+    ['https://example.com', 'https://example.com'],
+    ['https://example.com/', 'https://example.com'],
+    ['https://example.com:443', 'https://example.com'],
+    ['https://contextguard-dev.atlassian.net', 'https://contextguard-dev.atlassian.net'],
+  ])('accepts the HTTPS root %s', (baseUrl, origin) => {
+    expect(trustedSiteOrigin({ baseUrl })).toEqual({ ok: true, origin });
+  });
+
+  // Each input breaks exactly one rule, so removing that rule's branch changes the result.
+  it.each([
+    ['not-object', null],
+    ['not-object', 'https://example.com'],
+    ['not-object', ['https://example.com']],
+    ['not-object', 42],
+    ['missing', {}],
+    ['missing', { baseUrl: undefined }],
+    ['missing', { baseUrl: '' }],
+    ['missing', { self: 'https://example.com/rest/api/3/project/100' }],
+    ['not-string', { baseUrl: 123 }],
+    ['not-string', { baseUrl: null }],
+    ['unparsable', { baseUrl: 'not a url' }],
+    ['not-https', { baseUrl: 'http://example.com' }],
+    ['path', { baseUrl: 'https://example.com/jira' }],
+    ['path', { baseUrl: 'https://api.atlassian.com/ex/jira/cloud-1' }],
+    ['query', { baseUrl: 'https://example.com/?x=1' }],
+    ['fragment', { baseUrl: 'https://example.com/#x' }],
+    ['port', { baseUrl: 'https://example.com:8443' }],
+  ] as const)('reports %s for %j', (reason, value) => {
+    expect(trustedSiteOrigin(value)).toEqual({ ok: false, reason });
   });
 });
