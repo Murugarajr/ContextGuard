@@ -215,6 +215,56 @@ describe('scale and partial snapshots, end to end through the resolvers', () => 
     expect(bytes).toBeLessThan(MAX_SNAPSHOT_BYTES);
   });
 
+  it('saves exactly 100 issues over two pages, the second final with no token, as a complete snapshot', async () => {
+    const { jira, store, data, handlers } = setup();
+    const issues = range(1000, 100);
+    vi.mocked(jira.search)
+      .mockResolvedValueOnce({ issues: issues.slice(0, 50), isLast: false, nextPageToken: 'p2' })
+      .mockResolvedValueOnce({ issues: issues.slice(50), isLast: true });
+    const result = await handlers.saveSnapshot({ payload, context });
+    if (!result.ok || result.data.state !== 'saved') throw new Error('Expected a saved snapshot');
+    expect(result.data.snapshot).toMatchObject({ issueCount: 100, hasMore: false });
+    const stored = [...data.values()][0]!.value as {
+      coverage: { pagesRetrieved: number; issuesSaved: number; hasMore: boolean };
+    };
+    expect(stored.coverage).toMatchObject({ pagesRetrieved: 2, issuesSaved: 100, hasMore: false });
+    // 3 access/scope checks + 2 search pages; one listing and one create.
+    expect(jira.search).toHaveBeenCalledTimes(2);
+    expect(jiraRequests(jira)).toBe(5);
+    expect(store.list).toHaveBeenCalledTimes(1);
+    expect(store.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('compares with exactly 100 current issues over two final pages as complete, listing a visible removal', async () => {
+    const { jira, store, handlers, save } = setup();
+    const saved = await save(range(1000, 100));
+    clearCounts(jira, store);
+    // Current release: 1001..1100. Saved 1000 is absent from it but still visible.
+    const current = range(1001, 100);
+    vi.mocked(jira.search)
+      .mockResolvedValueOnce({ issues: current.slice(0, 50), isLast: false, nextPageToken: 'p2' })
+      .mockResolvedValueOnce({ issues: current.slice(50), isLast: true });
+    allVisible(jira);
+    const result = await handlers.compareSnapshot({
+      payload: { ...payload, snapshotId: saved.snapshotId },
+      context,
+    });
+    if (!result.ok || result.data.state !== 'available') throw new Error('Expected a comparison');
+    const comparison: SnapshotComparison = result.data.comparison;
+    expect(comparison.current).toMatchObject({ pagesRetrieved: 2, partial: false });
+    expect(comparison.removedSuppressed).toBe(false);
+    expect(comparison.notFoundInLoadedCount).toBe(0);
+    expect(comparison.removed.map((i) => i.id)).toEqual(['1000']);
+    expect(comparison.added.map((i) => i.id)).toEqual(['1100']);
+    expect(comparison.unchangedCount).toBe(99);
+    expect(comparison.hiddenCount).toBe(0);
+    expect(jira.searchIds).toHaveBeenCalledTimes(1);
+    expect(jira.searchIds).toHaveBeenCalledWith('project = 100 AND id in (1000)', undefined);
+    // 3 access/scope checks + 2 search pages + 1 visibility search; one storage read.
+    expect(jiraRequests(jira)).toBe(6);
+    expect(store.read).toHaveBeenCalledTimes(1);
+  });
+
   it('compares a partial snapshot with a 3-page current release on the partial path', async () => {
     const { jira, handlers, save, store } = setup();
     const saved = await save(range(1000, 100), { partial: true });

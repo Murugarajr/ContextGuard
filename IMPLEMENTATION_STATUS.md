@@ -4,9 +4,22 @@ Updated: 2026-11-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
-## Visibility-search pagination fix implemented locally — 2026-11-12 (not deployed, uncommitted)
+## Scale live checks on development 4.4.0 — 2026-11-12 (provisional; cleanup pending)
 
-**Implemented and verified locally only; NOT deployed and NOT live-verified.** Development remains 4.3.0. See [scale live check and visibility-search pagination](docs/RELEASE_SNAPSHOTS.md#scale-live-check-and-visibility-search-pagination-pass-1).
+The visibility-search pagination fix (`9ba343d`) was deployed to development as **4.4.0**. With Jira's migration warning still showing, each step approved separately and run once:
+
+- **View of existing snapshot A** (20:57:23): opened; 100 saved issues displayed, none hidden; partial note present.
+- **Compare A with current data:** 100 unchanged, nothing added or changed; current result partial after two pages; removals explicitly not reported.
+- **Compare A with B** (B saved 21:33:41 after the user removed the version from PAY-3 to PAY-12): both partial; **10 added (PAY-103 to PAY-112), 0 changed, 90 unchanged**; removals suppressed, with a separate count of 10 earlier-snapshot issues not in the later one; both save times shown and "Neither is current Jira data."
+- **Partial** means completeness was not established within the two-page budget. A release of exactly 100 issues **may** be partial when Jira offers a continuation after the second page; 100 issues with a final second page are complete (pinned by tests).
+- **Observed, not inferred:** the page results above. Server-side batching and paging of visibility searches are not visible from the browser and are not established. The original 4.3.0 view failure's cause remains unconfirmed.
+- **Not verified live:** a removal listed because the later side was complete; a restricted issue.
+- **Cleanup pending, not done:** snapshots A and B, the 110 test issues and CG Scale Test remain in place.
+- **Phase 2 remains incomplete.**
+
+## Visibility-search pagination fix implemented locally — 2026-11-12
+
+**Implemented and verified locally** (later deployed as 4.4.0; see above). See [scale live check and visibility-search pagination](docs/RELEASE_SNAPSHOTS.md#scale-live-check-and-visibility-search-pagination-pass-1).
 
 - **Live finding (provisional, Jira migration warning active):** with 110 test issues (PAY-3 to PAY-112) in the unreleased version CG Scale Test, snapshot A saved as 100 issues (partial) at 20:57:23, but **viewing it failed closed** with "Jira could not confirm which saved issues you can still see." No content was exposed. Suspected cause, not established: Jira returned the 100 IDs over more than one page, which the ID-only search could not follow. Snapshot A and the test data remain in place.
 - **Fix:** `searchIds` takes an optional continuation token, sent back unchanged; `visibleIssueIds` follows tokens within each batch of at most 100 IDs, de-duplicates, treats unreturned IDs as not visible after a complete result, and fails closed on malformed or foreign IDs, invalid `isLast`, invalid, missing or repeated tokens (including A → B → A cycles), and a **10-request safety budget per batch** (not a guarantee that all valid sequences fit). Strict completeness is unchanged.
