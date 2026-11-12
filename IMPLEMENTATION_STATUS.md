@@ -4,6 +4,32 @@ Updated: 2026-11-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Release snapshots implemented locally — 2026-11-12 (not deployed, uncommitted)
+
+**Implemented and verified locally only; NOT deployed.** Development remains 3.1.0, so snapshots are not available on any site. This is the first Phase 2 slice, built under the approved decisions: a 90-day expiry, 10 snapshots per release (approximate), 100 issues per snapshot, Jira data only. See [release snapshots](docs/RELEASE_SNAPSHOTS.md).
+
+- Users save snapshots explicitly. They are built on the server and stored in Forge KVS.
+- Every read and write first re-checks project access and release scope as the viewer.
+- A view returns only the saved issues that one ID-only Jira search confirms are still visible.
+- Snapshots are shown in a separate historical panel with an age banner.
+- Failure states are explicit, and logs carry closed codes only.
+- No assignee or other personal data is stored.
+
+**Manifest and dependencies:** adds the `storage:app` scope and the `@forge/kvs` 2.1.2 dependency. `@forge/api` moves from 8.4.0 to 8.5.0, which `@forge/kvs` requires; `package.json` now declares `^8.5.0`. No egress or product scope was added.
+
+**`@forge/api` 8.5.0 note:** the release changes the `getAppContext()` runtime metadata contract. The Confluence connection check reads `getAppContext().installation.contexts`. The field is still declared in the 8.5.0 types, but the runtime effect is **unverified locally**. Confluence target classification should be observed once after any deploy.
+
+**Deployment impact:** a scope change is expected to make the next deployment a major version, which needs an installation upgrade with admin approval. Each of those steps needs separate approval. `forge lint` was not run.
+
+**Limitations shown in the panel:**
+
+- Edited summaries are not re-checked.
+- Any user with project access can delete any snapshot.
+- No saver identity is recorded.
+- Retention after uninstall is unverified.
+
+**Boundaries:** target classification is unverified; **Phase 2 remains incomplete**; the 2026-11-07 `project.self` failure remains unexplained.
+
 ## Site-identity diagnostics implemented locally — 2026-11-12 (not deployed)
 
 **Implemented and verified locally only; NOT deployed. Development remains 3.1.0, the logging is not live, and no Forge logs were read.** Commit `3e9a8d2` makes a future site-identity failure diagnosable without exposing any URL value:
