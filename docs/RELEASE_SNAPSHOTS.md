@@ -1,6 +1,6 @@
 # Release snapshots (Phase 2, first slice)
 
-**Status 2026-11-12: implemented and verified locally only. NOT deployed.** Development remains 3.1.0, so snapshots are not available on any site. Adding the `storage:app` scope makes the next deployment a major version, as confirmed by `forge lint` on 2026-11-12 (see below). That needs a separately approved deploy and Jira installation upgrade. **Phase 2 remains incomplete.**
+**Status 2026-11-12: deployed to development as 4.0.0, and the Jira installation is upgraded to major 4. The three basic live checks (save, view, delete) passed on 2026-11-12** (see [Live checks](#live-checks--2026-11-12)). Development is the only environment. Everything listed under [Unverified](#unverified-until-a-live-separately-approved-test) remains unverified. **Phase 2 remains incomplete.**
 
 ## What it does
 
@@ -70,14 +70,28 @@ The `@forge/api` 8.5.0 changelog says it exposes `remoteInstallationRegion` in `
 
 ## Unverified until a live, separately approved test
 
-- Real KVS behaviour, limits and latency.
-- Whether a 429 is what KVS actually returns for its rate limit.
+- Real KVS limits and latency beyond the single 2-issue save, view and delete below.
+- Whether a 429 is what KVS actually returns for its rate limit; no rate-limit or storage error has been observed.
 - Lazy TTL deletion timing.
-- How quickly a new snapshot appears in listings.
-- The installation upgrade and consent flow, and how `storage:app` is handled on upgrade (including bulk-upgrade behaviour).
+- How quickly a new snapshot appears in a fresh listing (the check below showed it in the already-loaded list only).
+- The installation consent flow. `forge install list` shows major 4, Up-to-date, but it has no scope column, so the `storage:app` grant is implied by the successful saves rather than shown. How the upgrade prompt was answered was not recorded, and bulk-upgrade behaviour is untested.
 - Visibility filtering against a genuinely restricted or deleted issue.
 - Retention after uninstall.
-- The `@forge/api` 8.5.0 `getAppContext()` runtime contract and its effect on Confluence classification.
+- The `@forge/api` 8.5.0 `getAppContext()` runtime contract and its effect on **Confluence target classification**, which has not been observed since the deploy.
+- All existing **Phase 1 gaps** recorded in `IMPLEMENTATION_STATUS.md` remain open.
+
+## Live checks — 2026-11-12
+
+Development only, Jira project PAY, release **Atlas Payments v4.2** (the only release; 2 issues, PAY-1 and PAY-2). Source at `2460c89`. Each step was approved separately and run once through the UI.
+
+| Check  | Observed                                                                                                                                                                                                                                                                                                                                                     | App calls seen |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------- |
+| List   | "No saved snapshots for this release." The list had already been loaded before the check began (the panel only loads on a click), so its request was not captured.                                                                                                                                                                                           | not captured   |
+| Save   | "Snapshot saved. The saved list can take a moment to update." Entry: 2 issues, expiry 90 days after the save time.                                                                                                                                                                                                                                           | 1              |
+| View   | Banner "Saved snapshot — <save time> (9 minutes ago). This is not current Jira data."; "2 saved issues shown"; "Blocker check as of this snapshot" with "2 evaluated · 0 not evaluated" and "Unresolved release blocker: PAY-1 (as of the snapshot)". Shown inside the Saved snapshots panel, separate from the live list, with no owner or assignee column. | 1              |
+| Delete | In-page prompt "Delete this snapshot for everyone?" with Confirm delete and Cancel (no backend call to show it); after confirming, "Snapshot deleted." and "No saved snapshots for this release."                                                                                                                                                            | 1              |
+
+The browser network log showed no other app calls; request and response bodies, tokens and headers were not captured. After each of save, view and delete, `forge logs --environment development --since 15m` returned no log lines at all, so neither `snapshot_storage_failed` nor `snapshot_unreadable` appeared. Logs can arrive late, so this covers only failures logged by each run. Storage holds no snapshot for this release after the checks.
 
 ## Forge lint result — 2026-11-12
 
@@ -87,4 +101,4 @@ A local `forge lint` run (CLI 15.0.0, no flags, no login, no deploy, no acknowle
 
 The finding is relative to the currently deployed default (development) environment. The run most likely used the existing stored Forge session to read that state. The CLI also printed an update notice (15.0.0 to 15.1.0), which was not acted on.
 
-**Confirmed:** the `storage:app` scope change makes the next deployment a major version. **Still unverified:** the installation upgrade and consent flow, and how `storage:app` is handled on upgrade. Development remains 3.1.0, nothing is deployed, and **Phase 2 remains incomplete**.
+**Confirmed:** the `storage:app` scope change makes the next deployment a major version. At the time of the lint run, development was still 3.1.0 and nothing was deployed; the later 4.0.0 deploy and live checks are recorded above. **Phase 2 remains incomplete**.
