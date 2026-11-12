@@ -204,6 +204,43 @@ A just-saved snapshot has no flag, because a save makes no extra storage read to
 
 **Live checks still to run, each separately approved:** the storage-expiry flag on one saved snapshot; then, with a test release of more than 100 issues imported by the user, a partial save, a comparison with current data, a membership change, and a snapshot-to-snapshot comparison over more than 100 combined IDs.
 
+## Scale live check and visibility-search pagination (Pass 1)
+
+### Live check so far — 2026-11-12 (development 4.3.0, provisional)
+
+Test data: 110 test issues **PAY-3 to PAY-112**, label `cg-scale-test`, imported by the user into PAY and assigned to the unreleased fix version **CG Scale Test**. Read-only checks confirmed a Jira search for `project = PAY AND labels = "cg-scale-test" AND fixVersion = "CG Scale Test"` returned 110 results and PAY-3 shows Fix versions: CG Scale Test. Selecting the release in ContextGuard showed "50 visible issues loaded · 1 page retrieved · … More visible results remain."
+
+Throughout, Jira showed a banner that it was refreshing work items after a migration and that JQL and other searches "might not show every item" for up to 12 hours, so these results are provisional.
+
+| Step            | Observed                                                                                                                                                          |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Save snapshot A | Saved 20:57:23, **100 issues (partial)**, expires in 90 days (1 app call)                                                                                         |
+| View snapshot A | **Failed, fail-closed:** "Saved snapshot could not be shown: Jira could not confirm which saved issues you can still see. Try again." No saved content was shown. |
+
+The comparison with current data, the log check and the later steps were not run. Snapshot A, the 110 test issues and the version remain in place.
+
+**What the error means.** The message comes only from the visibility check receiving an HTTP 200 answer whose `isLast` was not `true`, or whose `issues` was not an array; request failures show different messages. Before this fix the ID-only search could not request a second page and treated any first page not marked last as incomplete. **Suspected cause (not established):** Jira returned the 100 saved IDs over more than one page. The exact condition was not recorded, because this failure is not logged; the migration re-indexing is an alternative explanation.
+
+### Visibility-search pagination fix
+
+**Status 2026-11-12: implemented and verified locally only. NOT deployed and NOT live-verified.** Development remains 4.3.0.
+
+`visibleIssueIds` now follows Jira's continuation tokens within each batch of at most 100 saved IDs, using the same JQL, `maxResults: 100`, `fields: ['id']` and the invoking user on every page. A token is sent back exactly as received. Returned IDs are de-duplicated; requested IDs that never come back are treated as not visible (restricted or deleted) once Jira confirms the result is complete. Results are returned only after the whole batch, and in snapshot-to-snapshot comparison every batch, has been checked. `snapshotService` batching and the permission checks are unchanged.
+
+The check **fails closed**, returning no saved content, on: a page that is not an object or has no `issues` array; an item without a valid issue ID; an ID outside the requested batch; `isLast` that is not a boolean; a final page (`isLast: true`) that still carries a token (including `null`); a continuing page (`isLast: false`) whose token is absent, `null`, empty, whitespace-only or not a string; any token seen before in the same batch, including longer cycles such as A → B → A; and the request budget being exhausted. Request failures keep their own error. The completeness rule is unchanged: only `isLast: true` with no token counts as complete.
+
+**Safety budget:** at most **10 requests per batch**. If page 10 still asks for more, the check fails without an eleventh request. This bounds work and runaway pagination; it is not a guarantee that every valid Jira pagination sequence fits within 10 pages.
+
+| Operation            | Jira requests before | Jira requests now                                                   |
+| -------------------- | -------------------- | ------------------------------------------------------------------- |
+| View                 | 4 (3 when empty)     | 3 + visibility pages: 4 to 13 (3 when empty)                        |
+| Compare with current | 4 to 6               | 3 + 1 or 2 issue pages + 0 to 10 visibility pages: at most 15       |
+| Snapshot to snapshot | 3 to 5               | 3 + up to 10 visibility pages per batch, 0 to 2 batches: at most 23 |
+
+When Jira answers in one page the counts are as before.
+
+**Still unverified live:** whether pagination was the cause of the failed view; that a 100-issue snapshot now opens; the scale and partial checks that follow; and Jira's real page sizes for ID-only searches. The migration warning applies to any live check run while it is shown.
+
 ## Forge lint result — 2026-11-12
 
 A local `forge lint` run (CLI 15.0.0, no flags, no login, no deploy, no acknowledgement) exited with code 1. It reported one **approval-level `MAJOR_VERSION_RULE`** finding in `manifest.yml`:

@@ -131,7 +131,7 @@ describe('snapshot comparison: requests', () => {
     const result = await comparison(compare);
     expect(result.removed.map((i) => i.id)).toEqual(['102']);
     expect(jiraRequests(jira)).toBe(5);
-    expect(jira.searchIds).toHaveBeenCalledWith('project = 100 AND id in (102)');
+    expect(jira.searchIds).toHaveBeenCalledWith('project = 100 AND id in (102)', undefined);
   });
 
   it('5 Jira requests when two current pages hold every saved issue', async () => {
@@ -227,7 +227,8 @@ describe('snapshot comparison: coverage and visibility', () => {
       jiraIssue('102', { summary: 'SENTINELHIDDENSUMMARY', labels: ['release-blocker'] }),
     ]);
     vi.mocked(jira.search).mockResolvedValueOnce({ issues: [jiraIssue('101')], isLast: true });
-    vi.mocked(jira.searchIds).mockResolvedValueOnce({ issues: [{ id: '999' }], isLast: true });
+    // A complete, empty result: the missing saved issue is no longer visible.
+    vi.mocked(jira.searchIds).mockResolvedValueOnce({ issues: [], isLast: true });
     const result = await comparison(compare);
     expect(result.hiddenCount).toBe(1);
     expect(result.removed).toEqual([]);

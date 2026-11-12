@@ -48,8 +48,14 @@ export interface JiraReader {
   version(id: string): Promise<JiraVersion>;
   issue(id: string): Promise<JiraIssueData>;
   search(jql: string, nextPageToken?: string): Promise<SearchPage>;
-  /** One ID-only search returning at most 100 issues; used to re-check snapshot visibility. */
-  searchIds(jql: string): Promise<IdSearchPage>;
+  /** One page of an ID-only search (at most 100 issues per request) used to re-check snapshot
+   * visibility. `nextPageToken`, when given, is sent back exactly as Jira returned it. */
+  searchIds(jql: string, nextPageToken?: string): Promise<IdSearchPage>;
 }
 
-export type IdSearchPage = { issues: { id: string }[]; isLast?: boolean; nextPageToken?: string };
+/** Raw page as Jira returns it. Nothing here is trusted until the collector validates it. */
+export type IdSearchPage = {
+  issues: { id: string }[];
+  isLast?: boolean;
+  nextPageToken?: string | null;
+};

@@ -11,6 +11,29 @@ import { AppError } from '../utils/errors';
 import { normalizeJiraIssue } from './jira.normalization';
 import { scopeDescriptionReferences } from '../../shared/context/descriptionReferences';
 
+/**
+ * Safety budget for one visibility batch: at most this many ID-only requests. It bounds work and
+ * runaway pagination; it is not a guarantee that every valid Jira pagination sequence fits. A
+ * batch that needs more fails closed.
+ */
+export const MAX_VISIBILITY_REQUESTS = 10;
+
+const ISSUE_ID = /^[1-9]\d{0,19}$/;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** A continuation token is a string with at least one non-whitespace character. It is sent back
+ * unchanged, never trimmed. null, '', whitespace-only and non-string values are invalid. */
+const isValidToken = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0;
+
+const visibilityIncomplete = () =>
+  new AppError(
+    'UPSTREAM_ERROR',
+    'Jira could not confirm which saved issues you can still see. Try again.',
+  );
+
 const versionOption = (version: JiraVersion): ReleaseOption => ({
   kind: 'version',
   id: version.id,
@@ -199,19 +222,49 @@ export class JiraReleaseCollector {
     };
   }
 
-  /** One ID-only search as the invoking user. Fails closed unless Jira confirms a complete result. */
+  /**
+   * ID-only search as the invoking user over one batch of at most 100 saved IDs, following Jira's
+   * continuation tokens. Returns only after Jira confirms the result is complete; requested IDs
+   * that never come back are treated as not visible (restricted or deleted).
+   *
+   * Fails closed, returning nothing, on: a page that is not an object or has no `issues` array;
+   * an item without a valid issue ID; an ID outside the requested batch; `isLast` that is not a
+   * boolean; a final page (`isLast: true`) that still carries a token; a continuing page
+   * (`isLast: false`) whose token is invalid or was seen before (including longer cycles); and
+   * exceeding the request budget. Request failures keep their own error.
+   */
   async visibleIssueIds(projectId: string, ids: readonly string[]): Promise<Set<string>> {
     if (ids.length === 0) return new Set();
-    if (ids.length > 100 || !ids.every((id) => /^[1-9]\d{0,19}$/.test(id)))
+    if (ids.length > 100 || !ids.every((id) => ISSUE_ID.test(id)))
       throw new AppError('UPSTREAM_ERROR', 'The saved issue list is invalid.');
-    const page = await this.jira.searchIds(`project = ${projectId} AND id in (${ids.join(',')})`);
-    if (page.isLast !== true || !Array.isArray(page.issues))
-      throw new AppError(
-        'UPSTREAM_ERROR',
-        'Jira could not confirm which saved issues you can still see. Try again.',
-      );
+    const jql = `project = ${projectId} AND id in (${ids.join(',')})`;
     const requested = new Set(ids);
-    return new Set(page.issues.map((item) => item.id).filter((id) => requested.has(id)));
+    const visible = new Set<string>();
+    const seenTokens = new Set<string>();
+    let token: string | undefined;
+    for (let request = 1; request <= MAX_VISIBILITY_REQUESTS; request++) {
+      const page: unknown = await this.jira.searchIds(jql, token);
+      if (!isRecord(page) || !Array.isArray(page.issues)) throw visibilityIncomplete();
+      for (const item of page.issues) {
+        const id = isRecord(item) ? item.id : undefined;
+        if (typeof id !== 'string' || !ISSUE_ID.test(id) || !requested.has(id))
+          throw visibilityIncomplete();
+        visible.add(id);
+      }
+      // Absent means the key is missing (or undefined); null, '' and the like are present values.
+      const tokenAbsent = page.nextPageToken === undefined;
+      if (page.isLast === true) {
+        if (!tokenAbsent) throw visibilityIncomplete();
+        return visible;
+      }
+      if (page.isLast !== false) throw visibilityIncomplete();
+      const next = page.nextPageToken;
+      if (!isValidToken(next) || seenTokens.has(next)) throw visibilityIncomplete();
+      seenTokens.add(next);
+      token = next;
+    }
+    // The last allowed page still asked for more: stop without making another request.
+    throw visibilityIncomplete();
   }
 
   private async releaseScope(projectId: string, selection: ReleaseSelection) {

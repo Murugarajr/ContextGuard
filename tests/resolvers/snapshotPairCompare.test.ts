@@ -144,7 +144,7 @@ describe('snapshot-to-snapshot comparison: requests', () => {
     expect(jiraRequests(jira)).toBe(4);
     expect(jira.search).not.toHaveBeenCalled();
     expect(jira.searchIds).toHaveBeenCalledTimes(1);
-    expect(jira.searchIds).toHaveBeenCalledWith('project = 100 AND id in (101,102,103)');
+    expect(jira.searchIds).toHaveBeenCalledWith('project = 100 AND id in (101,102,103)', undefined);
     expect(jira.permissions).toHaveBeenCalledWith('100');
     expect(storeCalls(store)).toEqual({ create: 0, read: 2, list: 0, remove: 0 });
     // Access is re-checked before storage is read.
@@ -297,8 +297,9 @@ describe('snapshot-to-snapshot comparison: ordering, changes and visibility', ()
     vi.mocked(jira.searchIds).mockImplementation(async (jql: string) => {
       call++;
       const ids = /id in \(([^)]*)\)/.exec(jql)![1]!.split(',');
+      // isLast: false without a continuation token cannot be followed, so it is incomplete.
       return call === calls
-        ? { issues: ids.map((id) => ({ id })), isLast: false, nextPageToken: 'more' }
+        ? { issues: ids.map((id) => ({ id })), isLast: false }
         : { issues: ids.map((id) => ({ id })), isLast: true };
     });
     const result = await compare();

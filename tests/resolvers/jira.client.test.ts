@@ -118,6 +118,28 @@ describe('Jira transport', () => {
     });
   });
 
+  it('sends a continuation token unchanged, with the same query, page size and fields, as the user', async () => {
+    requestJira.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ issues: [], isLast: true }),
+    });
+    const jql = 'project = 100 AND id in (101,102)';
+    const token = '  opaque/Token+==  ';
+    await jiraReader.searchIds(jql);
+    await jiraReader.searchIds(jql, token);
+    expect(asUser).toHaveBeenCalledTimes(2);
+    expect(asApp).not.toHaveBeenCalled();
+    const [first, second] = requestJira.mock.calls.map(([, options]) => JSON.parse(options.body));
+    expect(first).toEqual({ jql, maxResults: 100, fields: ['id'] });
+    expect(first).not.toHaveProperty('nextPageToken');
+    expect(second).toEqual({ jql, maxResults: 100, fields: ['id'], nextPageToken: token });
+    expect(requestJira.mock.calls.map(([path]) => path)).toEqual([
+      '/rest/api/3/search/jql',
+      '/rest/api/3/search/jql',
+    ]);
+  });
+
   it('converts an unreadable serverInfo body into a fixed UPSTREAM_ERROR', async () => {
     const json = vi.fn().mockRejectedValue(new SyntaxError('SENTINELBODY unexpected token'));
     requestJira.mockResolvedValue({ ok: true, status: 200, json });

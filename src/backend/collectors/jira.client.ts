@@ -95,12 +95,18 @@ export const jiraReader: JiraReader = {
         }),
       }),
     ),
-  searchIds: async (jql) =>
+  searchIds: async (jql, nextPageToken) =>
     read(
       await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
         method: 'POST',
         headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jql, maxResults: 100, fields: ['id'] }),
+        // Same query, page size and ID-only fields on every page; the token is not transformed.
+        body: JSON.stringify({
+          jql,
+          maxResults: 100,
+          fields: ['id'],
+          ...(nextPageToken !== undefined ? { nextPageToken } : {}),
+        }),
       }),
     ),
 };

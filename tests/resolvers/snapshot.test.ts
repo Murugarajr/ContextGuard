@@ -362,7 +362,7 @@ describe('snapshot access and request counts', () => {
     });
     expect(result).toMatchObject({ ok: true, data: { state: 'available' } });
     expect(jiraRequests(jira)).toBe(4);
-    expect(jira.searchIds).toHaveBeenCalledWith('project = 100 AND id in (101)');
+    expect(jira.searchIds).toHaveBeenCalledWith('project = 100 AND id in (101)', undefined);
     expect(storeCalls(store)).toEqual({ create: 0, read: 1, list: 0, remove: 0 });
   });
 
@@ -454,8 +454,9 @@ describe('snapshot visibility on every view', () => {
       isLast: true,
     });
     const summary = await saved(handlers);
+    // A complete result that omits 102: it is treated as no longer visible.
     vi.mocked(jira.searchIds).mockResolvedValue({
-      issues: [{ id: '101' }, { id: '103' }, { id: '999' }],
+      issues: [{ id: '101' }, { id: '103' }],
       isLast: true,
     });
     const result = await handlers.getSnapshot({
@@ -465,7 +466,7 @@ describe('snapshot visibility on every view', () => {
     if (!result.ok || result.data.state !== 'available') throw new Error('Expected a snapshot');
     expect(result.data.snapshot.issues.map((item) => item.id)).toEqual(['101', '103']);
     expect(result.data.snapshot.hiddenCount).toBe(1);
-    expect(jira.searchIds).toHaveBeenCalledWith('project = 100 AND id in (101,102,103)');
+    expect(jira.searchIds).toHaveBeenCalledWith('project = 100 AND id in (101,102,103)', undefined);
     const text = JSON.stringify(result);
     expect(text).not.toContain('SENTINELHIDDENSUMMARY');
     expect(text).not.toContain('PAY-102');

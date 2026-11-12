@@ -4,6 +4,17 @@ Updated: 2026-11-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Visibility-search pagination fix implemented locally — 2026-11-12 (not deployed, uncommitted)
+
+**Implemented and verified locally only; NOT deployed and NOT live-verified.** Development remains 4.3.0. See [scale live check and visibility-search pagination](docs/RELEASE_SNAPSHOTS.md#scale-live-check-and-visibility-search-pagination-pass-1).
+
+- **Live finding (provisional, Jira migration warning active):** with 110 test issues (PAY-3 to PAY-112) in the unreleased version CG Scale Test, snapshot A saved as 100 issues (partial) at 20:57:23, but **viewing it failed closed** with "Jira could not confirm which saved issues you can still see." No content was exposed. Suspected cause, not established: Jira returned the 100 IDs over more than one page, which the ID-only search could not follow. Snapshot A and the test data remain in place.
+- **Fix:** `searchIds` takes an optional continuation token, sent back unchanged; `visibleIssueIds` follows tokens within each batch of at most 100 IDs, de-duplicates, treats unreturned IDs as not visible after a complete result, and fails closed on malformed or foreign IDs, invalid `isLast`, invalid, missing or repeated tokens (including A → B → A cycles), and a **10-request safety budget per batch** (not a guarantee that all valid sequences fit). Strict completeness is unchanged.
+- **Request bounds:** view 4 to 13, compare with current at most 15, snapshot to snapshot at most 23 Jira requests; unchanged when Jira answers in one page.
+- Two existing tests changed behaviour as approved: a returned ID outside the requested batch now fails closed instead of being dropped.
+- No manifest, package or dependency changes; no new log event.
+- **Still unverified live:** the root cause, and that large snapshots now open. **Phase 2 remains incomplete.**
+
 ## Phase 2 Pass 1 (snapshot hardening) implemented locally — 2026-11-12 (not deployed, uncommitted)
 
 **Implemented and verified locally only; NOT deployed and NOT live-verified.** Development remains 4.2.0. Pass 1 of the staged Phase 2 completion covers retention, uninstall, scale and partial snapshots. See [storage expiry check](docs/RELEASE_SNAPSHOTS.md#storage-expiry-check-pass-1).
