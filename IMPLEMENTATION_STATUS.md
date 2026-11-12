@@ -1,8 +1,24 @@
 # ContextGuard implementation status
 
-Updated: 2026-11-11. Specifications: `docs/implementation_plan.md` and `docs/codex_implementation_prompt.md`.
+Updated: 2026-11-12. Specifications: `docs/implementation_plan.md` and `docs/codex_implementation_prompt.md`.
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
+
+## Site-identity diagnostics implemented locally — 2026-11-12 (not deployed)
+
+**Implemented and verified locally only; NOT deployed. Development remains 3.1.0, the logging is not live, and no Forge logs were read.** Commit `3e9a8d2` makes a future site-identity failure diagnosable without exposing any URL value:
+
+- `trustedSiteOrigin` returns one of eleven closed rejection reasons instead of `undefined`. The rules and the accepted inputs are unchanged.
+- `serverInfo` converts transport and unreadable-body failures into a coded error.
+- The collector logs one closed code per failure: `site_lookup_failed` with the error code, or `site_identity_rejected` with the reason. Nothing is logged on success.
+
+**User-visible effect:** **site-unavailable** and **site-lookup-failed** are unchanged, with the same states and wording. The one exception is that an unexpected code defect during the lookup now surfaces as the generic request-level `UPSTREAM_ERROR` instead of being reported as site-lookup-failed.
+
+**Unchanged:** no UI change, no manifest, scope or dependency change, and request counts are the same: one `serverInfo` GET per Collect or Refresh.
+
+**Verification:** `npm test` exit 0, 379/379 tests across 21 files, zero unhandled errors; typecheck, lint, `format:check` and `git diff --check` exit 0. Every rejection branch, the re-throw guard and the client conversion were mutation-checked. Details: [trusted-site investigation](docs/TRUSTED_SITE_METADATA_INVESTIGATION.md) and [selected-page behaviour](docs/CONFLUENCE_SELECTED_PAGE.md).
+
+**Boundaries:** target classification is unverified; **Phase 2 remains incomplete**; the 2026-11-07 `project.self` failure remains unexplained (the value was absent or failed one of the checks; the exact value and failing check were not captured). Deploying this change would need separate approval.
 
 ## Trusted-site identity repair deployed — 2026-11-11
 
