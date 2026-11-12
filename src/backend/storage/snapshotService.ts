@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { ReleaseSelection } from '../../shared/types/release';
 import { compareSnapshot } from '../../shared/snapshot/compareSnapshot';
 import type {
+  SnapshotIssue,
+  SnapshotPairCompareResult,
+  SnapshotSide,
   SnapshotCompareResult,
   SnapshotDeleteResult,
   SnapshotListResult,
@@ -27,10 +30,15 @@ import {
   snapshotIssue,
   snapshotKey,
   toSummary,
+  type StoredSnapshot,
 } from './releaseSnapshot';
 import { SnapshotStorageError, type SnapshotStore } from './snapshotStore';
+import { AppError } from '../utils/errors';
 
-type Operation = 'save' | 'list' | 'view' | 'compare' | 'delete';
+/** One ID-only visibility search accepts at most this many IDs. */
+const VISIBILITY_BATCH = 100;
+
+type Operation = 'save' | 'list' | 'view' | 'compare' | 'compare-snapshots' | 'delete';
 
 /** Logs carry closed codes only: never keys, IDs, issue content or storage error detail. */
 function storageFailure(operation: Operation, error: unknown): { state: SnapshotStorageFailure } {
@@ -49,7 +57,9 @@ const logUnreadable = (reason: 'unsupported-schema' | 'damaged') =>
  * save 4 or 5 (3 access/scope + 1 or 2 search pages; 3 when refused at the limit),
  * list 3, view 4 (3 when the snapshot holds no issues), delete 3,
  * compare 4 to 6 (3 access/scope + 1 or 2 search pages + 1 ID-only visibility search only when
- * saved issues are missing from the current pages).
+ * saved issues are missing from the current pages),
+ * compare-snapshots 3 to 5 (3 access/scope + 0 to 2 ID-only visibility searches of at most 100
+ * IDs each over both snapshots' issues; no issue collection).
  */
 export class ReleaseSnapshotService {
   constructor(
@@ -230,6 +240,89 @@ export class ReleaseSnapshotService {
           partial: collection.hasMore,
         },
         ...diff,
+      },
+    };
+  }
+
+  /**
+   * Compares two saved snapshots of one release. The earlier save is always "before", whatever
+   * the argument order. Both sides come from storage; Jira is only asked which saved issues the
+   * viewer can still see, and an issue hidden on either side is excluded from both and counted once.
+   */
+  async compareSnapshots(
+    projectId: string,
+    selection: ReleaseSelection,
+    firstId: string,
+    secondId: string,
+  ): Promise<SnapshotPairCompareResult> {
+    if (firstId === secondId)
+      throw new AppError('INVALID_INPUT', 'Choose two different snapshots to compare.');
+    // Snapshot IDs start with the zero-padded save time, so they sort chronologically.
+    const ids = [firstId, secondId].sort();
+    const sides: SnapshotSide[] = ['earlier', 'later'];
+    await this.collector.snapshotScope(projectId, selection);
+    const entries = [];
+    try {
+      for (const id of ids)
+        entries.push(await this.store.read(snapshotKey(projectId, selection, id)));
+    } catch (error) {
+      return storageFailure('compare-snapshots', error);
+    }
+    const nowMs = this.now();
+    const snapshots: StoredSnapshot[] = [];
+    for (const [index, side] of sides.entries()) {
+      const entry = entries[index];
+      if (!entry) return { state: 'not-found', side };
+      const parsed = parseStoredSnapshot(entry.value, {
+        projectId,
+        selection,
+        snapshotId: ids[index]!,
+      });
+      if (isExpired(parsed.ok ? parsed.snapshot : undefined, entry.expireTime, nowMs))
+        return { state: 'not-found', side };
+      if (!parsed.ok) {
+        logUnreadable(parsed.reason);
+        return { state: 'unreadable', side };
+      }
+      snapshots.push(parsed.snapshot);
+    }
+    // Order by the stored save time; the ID order is only used to name a failed side.
+    const [before, after] = snapshots.sort(
+      (a, b) => a.savedAt.localeCompare(b.savedAt) || a.snapshotId.localeCompare(b.snapshotId),
+    ) as [StoredSnapshot, StoredSnapshot];
+
+    const allIds = [
+      ...new Set([...before.issues, ...after.issues].map((issue: SnapshotIssue) => issue.id)),
+    ];
+    const visible = new Set<string>();
+    // Each batch fails closed unless Jira confirms a complete result.
+    for (let start = 0; start < allIds.length; start += VISIBILITY_BATCH)
+      for (const id of await this.collector.visibleIssueIds(
+        projectId,
+        allIds.slice(start, start + VISIBILITY_BATCH),
+      ))
+        visible.add(id);
+    const beforeIssues = before.issues.filter((issue) => visible.has(issue.id));
+    const afterIssues = after.issues.filter((issue) => visible.has(issue.id));
+    const diff = compareSnapshot({
+      saved: beforeIssues,
+      current: afterIssues,
+      currentPartial: after.coverage.hasMore,
+      // Every remaining before-side issue is visible; hidden ones were removed above.
+      visibleMissingIds: new Set(beforeIssues.map((issue) => issue.id)),
+    });
+    const side = (snapshot: StoredSnapshot) => ({
+      snapshotId: snapshot.snapshotId,
+      savedAt: snapshot.savedAt,
+      partial: snapshot.coverage.hasMore,
+    });
+    return {
+      state: 'available',
+      comparison: {
+        before: side(before),
+        after: side(after),
+        ...diff,
+        hiddenCount: allIds.length - visible.size,
       },
     };
   }

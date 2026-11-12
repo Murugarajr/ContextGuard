@@ -35,6 +35,17 @@ export function createSnapshotHandlers(service: ReleaseSnapshotService) {
           snapshotIdInput(input.snapshotId),
         );
       }),
+    compareSnapshots: (request: Request) =>
+      safely(async () => {
+        const projectId = projectFromContext(request.context);
+        const input = record(request.payload);
+        return service.compareSnapshots(
+          projectId,
+          selection(input.release),
+          snapshotIdInput(input.snapshotId),
+          snapshotIdInput(input.otherSnapshotId),
+        );
+      }),
     deleteSnapshot: (request: Request) =>
       safely(async () => {
         const projectId = projectFromContext(request.context);

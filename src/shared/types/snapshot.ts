@@ -94,8 +94,25 @@ export type BlockerDelta = {
   leftReleaseKeys: string[];
 };
 
+/** The difference between a "before" and an "after" issue list, matched by issue ID. */
+export type SnapshotDiff = {
+  /** On the after side, not on the before side. */
+  added: SnapshotIssue[];
+  /** Before-side issues still visible but not on the after side. Always empty when suppressed. */
+  removed: SnapshotIssue[];
+  /** True when "no longer in this release" is withheld because the after side is partial. */
+  removedSuppressed: boolean;
+  /** Partial only: visible before-side issues not found on the after side. Counted, never listed. */
+  notFoundInLoadedCount: number;
+  changed: ChangedIssue[];
+  unchangedCount: number;
+  /** Saved issues the viewer can no longer see. Counted, never shown. */
+  hiddenCount: number;
+  blockers: BlockerDelta;
+};
+
 /** Computed on request and never stored. The current side is collected as the invoking user. */
-export type SnapshotComparison = {
+export type SnapshotComparison = SnapshotDiff & {
   snapshotId: string;
   savedAt: string;
   /** True when Jira reported more issues than the snapshot holds when it was saved. */
@@ -107,23 +124,33 @@ export type SnapshotComparison = {
     /** True when the current release has more issues than were loaded. */
     partial: boolean;
   };
-  /** In the release now, not in the snapshot. */
-  added: SnapshotIssue[];
-  /** Saved issues still visible but no longer in the release. Always empty when partial. */
-  removed: SnapshotIssue[];
-  /** True when "no longer in this release" is withheld because current coverage is partial. */
-  removedSuppressed: boolean;
-  /** Partial only: visible saved issues not found on the loaded pages. Counted, never listed. */
-  notFoundInLoadedCount: number;
-  changed: ChangedIssue[];
-  unchangedCount: number;
-  /** Saved issues the viewer can no longer see. Counted, never shown. */
-  hiddenCount: number;
-  blockers: BlockerDelta;
 };
 
 export type SnapshotCompareResult =
   | { state: 'available'; comparison: SnapshotComparison }
   | { state: 'not-found' }
   | { state: 'unreadable' }
+  | { state: SnapshotStorageFailure };
+
+/** One side of a snapshot-to-snapshot comparison. */
+export type SnapshotSideInfo = {
+  snapshotId: string;
+  savedAt: string;
+  /** True when Jira reported more issues than this snapshot holds when it was saved. */
+  partial: boolean;
+};
+
+/** Two saved snapshots of one release, earlier as "before". Never stored; no Jira collection. */
+export type SnapshotPairComparison = SnapshotDiff & {
+  before: SnapshotSideInfo;
+  after: SnapshotSideInfo;
+};
+
+/** Which of the two requested snapshots a failure refers to, by save time. */
+export type SnapshotSide = 'earlier' | 'later';
+
+export type SnapshotPairCompareResult =
+  | { state: 'available'; comparison: SnapshotPairComparison }
+  | { state: 'not-found'; side: SnapshotSide }
+  | { state: 'unreadable'; side: SnapshotSide }
   | { state: SnapshotStorageFailure };

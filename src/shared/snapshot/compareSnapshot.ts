@@ -1,10 +1,10 @@
 import { evaluateOpenBlockers } from '../risk/openBlockers';
 import type { ReleaseIssue } from '../types/release';
 import type {
-  BlockerDelta,
   ChangedIssue,
   ComparedField,
   FieldChange,
+  SnapshotDiff,
   SnapshotIssue,
 } from '../types/snapshot';
 
@@ -69,17 +69,6 @@ export function fieldChanges(before: SnapshotIssue, after: SnapshotIssue): Field
 
 const blockerIds = (issues: readonly SnapshotIssue[]) =>
   new Set(evaluateOpenBlockers(issues.map(asReleaseIssue)).findings.map((f) => f.issueId));
-
-export type SnapshotDiff = {
-  added: SnapshotIssue[];
-  removed: SnapshotIssue[];
-  removedSuppressed: boolean;
-  notFoundInLoadedCount: number;
-  changed: ChangedIssue[];
-  unchangedCount: number;
-  hiddenCount: number;
-  blockers: BlockerDelta;
-};
 
 /**
  * Compares saved issues with issues collected now, matched by issue ID.

@@ -140,6 +140,31 @@ Notes:
 
 **Still unverified live:** comparison with more than 2 pages of current issues (the partial path), a genuinely restricted issue (the hidden path), latency at scale, and Jira index lag under load.
 
+## Comparison between two snapshots
+
+**Status 2026-11-12: implemented and verified locally only. NOT deployed and NOT live-verified.** Development remains 4.1.0.
+
+When a snapshot is open and the release has at least one other loaded snapshot, a **Compare with another snapshot** dropdown lists the other snapshots by save time (the open one is never offered). Whatever the order of choice, the earlier save is "before" and the later save is "after". With only one snapshot the panel says "Save another snapshot to compare."
+
+Both sides come from storage: **2 storage reads** and **no Jira issue collection**. Jira is only asked which saved issues the viewer can still see, with ID-only searches of at most 100 IDs each over both snapshots' issues, so **3 to 5 Jira requests** in total (3 access and scope checks, then 0, 1 or 2 visibility searches). These counts are pinned by tests. Nothing is written.
+
+The result uses the same layout as the comparison with current Jira data: added, no longer in this release, changed (before and after text for key, summary, status, status category, resolution and labels), blocker change, and unchanged and hidden counts. The header reads "Snapshot saved <A> (<age>) compared with snapshot saved <B> (<age>). Neither is current Jira data."
+
+| Situation                                                 | Shown as                                                                                                                 |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Neither snapshot partial, nothing differs, nothing hidden | "No differences between the two snapshots." (never shown otherwise)                                                      |
+| An issue the viewer can't see now, on either side or both | Excluded from both sides and counted once; its content never appears and it never contributes to the blocker change      |
+| Later snapshot partial                                    | "Partial: the later snapshot holds only part of the release…"; "No longer in this release" is not reported, only counted |
+| Earlier snapshot partial                                  | Note that issues shown as added may already have been in the release                                                     |
+| Either visibility search not confirmed complete           | Request-level error; no comparison                                                                                       |
+| A snapshot missing, expired or damaged                    | "Comparison unavailable: the earlier/later snapshot …", naming which one                                                 |
+| Storage read fails or rate limit                          | "Comparison unavailable: …" with the reason; closed log code `snapshot_storage_failed`, operation `compare-snapshots`    |
+| The same snapshot twice                                   | Not offered in the UI; refused by the backend with INVALID_INPUT before any request                                      |
+
+A comparison that finishes after another snapshot was opened, or after the release changed, is dropped.
+
+**Live verification needs two real snapshots with a real Jira edit between them**, and that edit requires separate approval. A genuinely restricted issue and more than 100 combined issue IDs are also unverified live.
+
 ## Forge lint result — 2026-11-12
 
 A local `forge lint` run (CLI 15.0.0, no flags, no login, no deploy, no acknowledgement) exited with code 1. It reported one **approval-level `MAJOR_VERSION_RULE`** finding in `manifest.yml`:

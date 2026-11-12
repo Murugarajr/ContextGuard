@@ -4,6 +4,17 @@ Updated: 2026-11-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Snapshot-to-snapshot comparison implemented locally — 2026-11-12 (not deployed, uncommitted)
+
+**Implemented and verified locally only; NOT deployed and NOT live-verified.** Development remains 4.1.0. Built to the approved design: a **Compare with another snapshot** dropdown on an open snapshot compares it with another saved snapshot of the same release, earlier as "before". See [comparison between two snapshots](docs/RELEASE_SNAPSHOTS.md#comparison-between-two-snapshots).
+
+- No new scopes, egress, permissions, packages or manifest changes; a minor version is expected.
+- 3 to 5 Jira requests (visibility only, split at 100 IDs) and exactly 2 storage reads per compare, pinned by tests. No Jira issue collection; nothing is written.
+- Hidden issues are excluded from both sides and counted once; a partial later snapshot suppresses "no longer in this release"; failures name the earlier or later snapshot.
+- The comparison rendering moved to `SnapshotComparison.tsx`, shared by both comparison kinds.
+- Local checks: **543 tests / 29 files** (32 new), typecheck, lint, format check, build and `git diff --check` pass. Mutation checks on the hidden-issue filter, the before/after ordering, the later-partial guard and the stale-result guard each failed tests and were restored with matching SHA-256.
+- **Still unverified live:** a real change between two snapshots (needs a real Jira edit, which requires separate approval), a genuinely restricted issue, and more than 100 combined issue IDs.
+
 ## Snapshot comparison live checks — 2026-11-12
 
 **Deployed to development as 4.1.0 and basic live checks passed on 2026-11-12.** Committed and pushed as `c31cc75`. `forge deploy` ran its own lint with "No issues found" (no MAJOR_VERSION_RULE); the installation stayed on major 4, Up-to-date, with no upgrade needed. See [comparison live checks](docs/RELEASE_SNAPSHOTS.md#comparison-live-checks--2026-11-12).

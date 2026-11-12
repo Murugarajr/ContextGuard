@@ -22,5 +22,6 @@ resolver.define('saveSnapshot', snapshots.saveSnapshot);
 resolver.define('listSnapshots', snapshots.listSnapshots);
 resolver.define('getSnapshot', snapshots.getSnapshot);
 resolver.define('compareSnapshot', snapshots.compareSnapshot);
+resolver.define('compareSnapshots', snapshots.compareSnapshots);
 resolver.define('deleteSnapshot', snapshots.deleteSnapshot);
 export const handler = resolver.getDefinitions();
