@@ -885,4 +885,82 @@ describe('project page', () => {
     expect(liveBlockersAfter.textContent).toBe(before.blockers);
     expect(screen.getByText(/visible issues loaded/).textContent).toBe(before.counts);
   });
+
+  it('displays release confidence, itemised deductions, acceptance criteria cards, and updates on refresh', async () => {
+    const pay1First = {
+      ...blockerIssue,
+      jiraContext: normalizeJiraContext(
+        { description: null, issuelinks: [] },
+        'PAY-1',
+        blockerIssue.collectedAt,
+      ),
+    };
+    const laterTime = '2026-11-07T14:00:00.000Z';
+    const pay1Next = {
+      ...blockerIssue,
+      labels: { state: 'available' as const, value: [] },
+      collectedAt: laterTime,
+      jiraContext: normalizeJiraContext(
+        {
+          description: {
+            type: 'doc',
+            version: 1,
+            content: [
+              {
+                type: 'heading',
+                attrs: { level: 2 },
+                content: [{ type: 'text', text: 'Acceptance criteria' }],
+              },
+              {
+                type: 'paragraph',
+                content: [{ type: 'text', text: 'Returns HTTP 200 and records an audit event.' }],
+              },
+            ],
+          },
+          issuelinks: [],
+        },
+        'PAY-1',
+        laterTime,
+      ),
+    };
+    const firstPage = { ...blockerContext, release, issues: [pay1First] };
+    const nextPage = {
+      ...blockerContext,
+      release,
+      collectedAt: laterTime,
+      issues: [pay1Next],
+      coverage: {
+        ...blockerContext.coverage,
+        firstCollectedAt: laterTime,
+        lastCollectedAt: laterTime,
+      },
+    };
+
+    vi.mocked(invoke)
+      .mockResolvedValueOnce(options)
+      .mockResolvedValueOnce({ ok: true, data: firstPage })
+      .mockResolvedValueOnce({ ok: true, data: nextPage });
+
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+
+    // 100 - 25 (blocker PAY-1) - 5 (missing AC PAY-1) = 70
+    expect(
+      await screen.findByRole('heading', { name: 'Release confidence: 70 / 100' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { name: 'Missing acceptance criteria: PAY-1' }),
+    ).toBeTruthy();
+    expect(screen.getByText('−5 pts')).toBeTruthy();
+    expect(screen.getByLabelText('Unavailable evidence').textContent).toContain('Bitbucket');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh issues' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Release confidence: 100 / 100' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('heading', { name: 'Missing acceptance criteria: PAY-1' }),
+    ).toBeNull();
+    expect(screen.getByText('No deductions from evaluated Jira rules.')).toBeTruthy();
+  });
 });

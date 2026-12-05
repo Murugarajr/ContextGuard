@@ -296,3 +296,59 @@ td:first-child {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.confidence-header {
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid var(--ds-border, #dcdfe4);
+  border-radius: 8px;
+  background: var(--ds-surface-sunken, #f7f8f9);
+}
+.confidence-header h3,
+.confidence-header h4,
+.risk-findings h3,
+.risk-findings h4 {
+  margin: 0 0 8px;
+}
+.confidence-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin-block: 12px;
+}
+.confidence-block {
+  margin-top: 8px;
+}
+.deduction-list,
+.unavailable-list {
+  margin: 0;
+  padding-left: 18px;
+}
+.deduction-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+.risk-findings {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--ds-border, #dcdfe4);
+}
+.finding-list > li.risk-card[data-severity='medium'] {
+  border-left-color: var(--ds-border-warning, #e2b203);
+  background: var(--ds-background-warning, #fff7d6);
+}
+.finding-list > li.risk-card[data-severity='high'] {
+  border-left-color: var(--ds-border-warning, #d97008);
+  background: var(--ds-background-warning, #fff7d6);
+}
+.risk-card-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+.risk-impact {
+  font-weight: 700;
+  white-space: nowrap;
+}

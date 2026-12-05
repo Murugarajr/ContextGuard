@@ -28,13 +28,17 @@ export type RiskFinding = {
 export type BlockerFinding = {
   id: string;
   ruleId: 'unresolved-release-blocker';
+  matchKind?: 'label' | 'linked-issue';
   issueId: string;
   issueKey: string;
+  blockerIssueId?: string;
+  blockerIssueKey?: string;
   severity: 'critical';
   title: string;
   explanation: string;
   recommendedAction: string;
   evidence: ReleaseIssue['evidence'];
+  relatedEvidence?: ReleaseIssue['evidence'][];
   collectedAt: string;
 };
 
@@ -47,10 +51,88 @@ export type BlockerEvaluation = {
   | { outcome: 'not-evaluated'; reason: string }
 );
 
+export type LinkedBlockerEvaluation = {
+  issueId: string;
+  issueKey: string;
+  targetIssueId?: string;
+  targetIssueKey?: string;
+  linkId?: string;
+} & (
+  | { outcome: 'match'; finding: BlockerFinding }
+  | { outcome: 'no-match' }
+  | { outcome: 'not-evaluated'; reason: string }
+);
+
 /** One rule over retrieved visible issues; no release verdict or score. */
 export type BlockerReport = {
   evaluations: BlockerEvaluation[];
   findings: BlockerFinding[];
   evaluatedCount: number;
   notEvaluatedCount: number;
+};
+
+export type DetailedBlockerReport = BlockerReport & {
+  linkedEvaluations: LinkedBlockerEvaluation[];
+  linkedFindings: BlockerFinding[];
+  linkedEvaluatedCount: number;
+  linkedNotEvaluatedCount: number;
+};
+
+export type AcceptanceCriteriaEvaluation = {
+  issueId: string;
+  issueKey: string;
+} & (
+  | { outcome: 'match'; finding: RiskFinding }
+  | { outcome: 'no-match' }
+  | { outcome: 'not-evaluated'; reason: string }
+);
+
+export type AcceptanceCriteriaReport = {
+  evaluations: AcceptanceCriteriaEvaluation[];
+  findings: RiskFinding[];
+  evaluatedCount: number;
+  notEvaluatedCount: number;
+};
+
+export type RiskDeduction = {
+  findingId: string;
+  ruleId: string;
+  title: string;
+  severity: RiskFinding['severity'];
+  amount: number;
+};
+
+export type NotEvaluatedItem = {
+  ruleId: string;
+  scope: string;
+  reason: string;
+};
+
+export type RuleEvaluationSummary = {
+  ruleId: string;
+  label: string;
+  evaluatedCount: number;
+  notEvaluatedCount: number;
+  findingCount: number;
+};
+
+export type UnavailableSourceNote = {
+  source: 'jira' | 'confluence' | 'bitbucket' | 'teamworkGraph' | 'release';
+  label: string;
+  state: 'partial' | 'unavailable' | 'denied' | 'error' | 'empty';
+  message: string;
+};
+
+export type ReleaseRiskReport = {
+  baseScore: number;
+  confidenceScore: number;
+  totalDeductions: number;
+  clamped: boolean;
+  deductions: RiskDeduction[];
+  findings: RiskFinding[];
+  ruleSummaries: RuleEvaluationSummary[];
+  notEvaluatedItems: NotEvaluatedItem[];
+  unavailableSources: UnavailableSourceNote[];
+  isPartialAssessment: boolean;
+  assessedAt: string;
 };

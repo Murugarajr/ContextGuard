@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateOpenBlockers } from '../../src/shared/risk/openBlockers';
+import {
+  evaluateOpenBlockers,
+  evaluateOpenBlockersDetailed,
+} from '../../src/shared/risk/openBlockers';
 import type { ReleaseIssue } from '../../src/shared/types/release';
 import { normalizeJiraIssue } from '../../src/backend/collectors/jira.normalization';
+import { normalizeJiraContext } from '../../src/backend/collectors/jira.issueContext';
 import { blockerIssue } from '../fixtures/releaseContext';
 import { issue as rawIssue } from '../fixtures/jira';
 
@@ -158,5 +162,151 @@ describe('unresolved release blocker rule', () => {
       evaluateOpenBlockers([normalize({ labels: ['release-blocker'], resolution: {} })])
         .notEvaluatedCount,
     ).toBe(1);
+  });
+});
+
+const blocksType = { id: '100', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' };
+const relatesType = { id: '101', name: 'Relates', inward: 'relates to', outward: 'relates to' };
+
+function linkedIssue(
+  id: string,
+  key: string,
+  links: unknown[],
+  overrides: Partial<ReleaseIssue> = {},
+): ReleaseIssue {
+  const url = `/browse/${key}`;
+  return {
+    ...blockerIssue,
+    id,
+    key,
+    url,
+    labels: { state: 'available', value: [] },
+    resolution: { state: 'available', value: null },
+    evidence: { source: 'jira', type: 'jira-issue', objectKey: key, url },
+    jiraContext: normalizeJiraContext({ issuelinks: links }, key, blockerIssue.collectedAt),
+    ...overrides,
+  };
+}
+
+describe('linked release blocker branch', () => {
+  it('detects an unresolved linked blocker via inward "is blocked by" link inside the release', () => {
+    const pay1 = linkedIssue('101', 'PAY-1', [
+      { id: '1', type: blocksType, inwardIssue: { id: '102', key: 'PAY-2' } },
+    ]);
+    const pay2 = linkedIssue('102', 'PAY-2', [], { status: 'In Progress' });
+
+    const detailed = evaluateOpenBlockersDetailed([pay1, pay2]);
+    expect(detailed.linkedFindings).toEqual([
+      expect.objectContaining({
+        id: 'unresolved-linked-blocker:101:102',
+        ruleId: 'unresolved-release-blocker',
+        matchKind: 'linked-issue',
+        issueId: '101',
+        issueKey: 'PAY-1',
+        blockerIssueId: '102',
+        blockerIssueKey: 'PAY-2',
+        severity: 'critical',
+        title: 'Unresolved linked blocker: PAY-2 blocks PAY-1',
+        evidence: pay2.evidence,
+      }),
+    ]);
+    expect(detailed.linkedEvaluatedCount).toBe(1);
+    expect(detailed.linkedNotEvaluatedCount).toBe(0);
+    expect(evaluateOpenBlockers([pay1, pay2]).findings).toHaveLength(1);
+  });
+
+  it('detects via outward "blocks" link and deduplicates reciprocal links on both issues', () => {
+    const pay1 = linkedIssue('101', 'PAY-1', [
+      { id: '1', type: blocksType, inwardIssue: { id: '102', key: 'PAY-2' } },
+    ]);
+    const pay2 = linkedIssue('102', 'PAY-2', [
+      { id: '2', type: blocksType, outwardIssue: { id: '101', key: 'PAY-1' } },
+    ]);
+
+    const detailed = evaluateOpenBlockersDetailed([pay1, pay2]);
+    expect(detailed.linkedFindings).toHaveLength(1);
+    expect(detailed.linkedFindings[0]?.id).toBe('unresolved-linked-blocker:101:102');
+  });
+
+  it('does not match resolved linked targets or non-blocking link types', () => {
+    const pay1 = linkedIssue('101', 'PAY-1', [
+      { id: '1', type: blocksType, inwardIssue: { id: '102', key: 'PAY-2' } },
+      { id: '2', type: relatesType, inwardIssue: { id: '103', key: 'PAY-3' } },
+    ]);
+    const pay2 = linkedIssue('102', 'PAY-2', [], {
+      resolution: { state: 'available', value: { id: '1', name: 'Done' } },
+    });
+    const pay3 = linkedIssue('103', 'PAY-3', []);
+
+    const detailed = evaluateOpenBlockersDetailed([pay1, pay2, pay3]);
+    expect(detailed.linkedFindings).toEqual([]);
+    expect(detailed.linkedEvaluatedCount).toBe(1);
+    expect(detailed.linkedNotEvaluatedCount).toBe(0);
+  });
+
+  it('marks external linked blockers or targets with unavailable status/resolution as not-evaluated', () => {
+    const pay1 = linkedIssue('101', 'PAY-1', [
+      { id: '1', type: blocksType, inwardIssue: { id: '999', key: 'EXT-1' } },
+      { id: '2', type: blocksType, inwardIssue: { id: '102', key: 'PAY-2' } },
+      { id: '3', type: blocksType, inwardIssue: { id: '103', key: 'PAY-3' } },
+    ]);
+    const pay2 = linkedIssue('102', 'PAY-2', [], { status: 'Status unavailable' });
+    const pay3 = linkedIssue('103', 'PAY-3', [], {
+      resolution: { state: 'unavailable', reason: 'missing' },
+    });
+
+    const detailed = evaluateOpenBlockersDetailed([pay1, pay2, pay3]);
+    expect(detailed.linkedFindings).toEqual([]);
+    expect(detailed.linkedNotEvaluatedCount).toBe(3);
+    expect(detailed.linkedEvaluations).toEqual([
+      expect.objectContaining({
+        targetIssueKey: 'EXT-1',
+        outcome: 'not-evaluated',
+        reason: expect.stringContaining('outside the collected release context'),
+      }),
+      expect.objectContaining({
+        targetIssueKey: 'PAY-2',
+        outcome: 'not-evaluated',
+        reason: expect.stringContaining('status is unavailable'),
+      }),
+      expect.objectContaining({
+        targetIssueKey: 'PAY-3',
+        outcome: 'not-evaluated',
+        reason: expect.stringContaining('resolution is unavailable'),
+      }),
+    ]);
+  });
+
+  it('marks partial or missing link evidence as not-evaluated while evaluating usable links', () => {
+    const pay1 = linkedIssue('101', 'PAY-1', [
+      { id: '1', type: blocksType, inwardIssue: { id: '102', key: 'PAY-2' } },
+      { bad: true },
+    ]);
+    const pay2 = linkedIssue('102', 'PAY-2', []);
+    const pay3 = {
+      ...blockerIssue,
+      id: '103',
+      key: 'PAY-3',
+      labels: { state: 'available' as const, value: [] },
+      jiraContext: undefined,
+    };
+
+    const detailed = evaluateOpenBlockersDetailed([pay1, pay2, pay3]);
+    expect(detailed.linkedFindings).toHaveLength(1);
+    expect(detailed.linkedNotEvaluatedCount).toBe(2);
+    expect(detailed.linkedEvaluations).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          issueKey: 'PAY-1',
+          outcome: 'not-evaluated',
+          reason: expect.stringContaining('1 omitted'),
+        }),
+        expect.objectContaining({
+          issueKey: 'PAY-3',
+          outcome: 'not-evaluated',
+          reason: 'Issue link evidence unavailable.',
+        }),
+      ]),
+    );
   });
 });

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BlockerFindings } from '../../src/frontend/components/BlockerFindings';
+import { normalizeJiraContext } from '../../src/backend/collectors/jira.issueContext';
 import { blockerContext, blockerIssue } from '../fixtures/releaseContext';
 
 afterEach(cleanup);
@@ -99,5 +100,50 @@ describe('blocker findings UI', () => {
     );
     expect(screen.queryByRole('heading', { name: 'Unresolved release blocker: PAY-1' })).toBeNull();
     expect(screen.getByText('No matching blockers in evaluated issues')).toBeTruthy();
+  });
+
+  it('surfaces linked-blocker findings and linked not-evaluated items when Jira links exist', async () => {
+    const blocksType = { id: '100', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' };
+    const openEvidence = vi.fn();
+    const pay1 = {
+      ...blockerIssue,
+      labels: { state: 'available' as const, value: [] },
+      jiraContext: normalizeJiraContext(
+        {
+          issuelinks: [
+            { id: '1', type: blocksType, inwardIssue: { id: '102', key: 'PAY-2' } },
+            { id: '2', type: blocksType, inwardIssue: { id: '999', key: 'EXT-9' } },
+          ],
+        },
+        'PAY-1',
+        blockerIssue.collectedAt,
+      ),
+    };
+    const pay2 = {
+      ...blockerIssue,
+      id: '102',
+      key: 'PAY-2',
+      url: '/browse/PAY-2',
+      labels: { state: 'available' as const, value: [] },
+      evidence: { ...blockerIssue.evidence, objectKey: 'PAY-2', url: '/browse/PAY-2' },
+      jiraContext: normalizeJiraContext({}, 'PAY-2', blockerIssue.collectedAt),
+    };
+    render(
+      <BlockerFindings
+        context={{ ...blockerContext, issues: [pay1, pay2] }}
+        openEvidence={openEvidence}
+      />,
+    );
+
+    expect(
+      screen.getByRole('heading', { name: 'Unresolved linked blocker: PAY-2 blocks PAY-1' }),
+    ).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'View blocker evidence for PAY-2' }));
+    expect(openEvidence).toHaveBeenCalledWith('/browse/PAY-2', 'PAY-2');
+    await userEvent.click(screen.getByRole('button', { name: 'View affected issue PAY-1' }));
+    expect(openEvidence).toHaveBeenCalledWith('/browse/PAY-1', 'PAY-1');
+
+    await userEvent.click(screen.getByText(/Linked blockers not evaluated: 2 items/));
+    expect(screen.getByText(/PAY-1 -> EXT-9: Linked blocker EXT-9 is outside/)).toBeTruthy();
   });
 });

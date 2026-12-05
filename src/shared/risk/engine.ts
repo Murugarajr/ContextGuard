@@ -1,0 +1,212 @@
+import type { ReleaseContext } from '../types/context';
+import type { EvidenceLink } from '../types/evidence';
+import type {
+  BlockerFinding,
+  NotEvaluatedItem,
+  ReleaseRiskReport,
+  RiskFinding,
+  RuleEvaluationSummary,
+  UnavailableSourceNote,
+} from '../types/risk';
+import { sourceHasData } from '../context/releaseContext';
+import { evaluateMissingAcceptanceCriteria, MISSING_AC_RULE_ID } from './missingAcceptanceCriteria';
+import { evaluateOpenBlockersDetailed } from './openBlockers';
+import { calculateConfidenceScore } from './scoring';
+
+export const CRITICAL_BLOCKER_DEDUCTION = 25;
+
+function toEvidenceLinks(finding: BlockerFinding): EvidenceLink[] {
+  const rawList = finding.relatedEvidence?.length ? finding.relatedEvidence : [finding.evidence];
+  const seen = new Set<string>();
+  const links: EvidenceLink[] = [];
+  for (const item of rawList) {
+    if (seen.has(item.url)) continue;
+    seen.add(item.url);
+    links.push({
+      id: `jira:${item.objectKey}`,
+      source: 'jira',
+      type: 'jira-issue',
+      label: item.objectKey,
+      objectKey: item.objectKey,
+      url: item.url,
+      collectedAt: finding.collectedAt,
+    });
+  }
+  return links;
+}
+
+function blockerToRiskFinding(finding: BlockerFinding): RiskFinding {
+  const affectedObjects =
+    finding.blockerIssueKey && finding.blockerIssueKey !== finding.issueKey
+      ? [finding.issueKey, finding.blockerIssueKey]
+      : [finding.issueKey];
+  return {
+    id: finding.id,
+    ruleId: finding.ruleId,
+    type: 'blocker',
+    severity: finding.severity,
+    title: finding.title,
+    explanation: finding.explanation,
+    evidence: toEvidenceLinks(finding),
+    affectedObjects,
+    recommendedAction: finding.recommendedAction,
+    scoreImpact: CRITICAL_BLOCKER_DEDUCTION,
+    detectedAt: finding.collectedAt,
+  };
+}
+
+function collectUnavailableSources(context: ReleaseContext): UnavailableSourceNote[] {
+  const notes: UnavailableSourceNote[] = [];
+  const { sources, coverage } = context;
+
+  if (!sourceHasData(sources.jira)) {
+    notes.push({
+      source: 'jira',
+      label: 'Jira release issues',
+      state:
+        sources.jira.state === 'denied' || sources.jira.state === 'error'
+          ? sources.jira.state
+          : 'unavailable',
+      message: 'Jira release issue data is unavailable.',
+    });
+  } else if (coverage.hasMore || !coverage.startedFromFirstPage) {
+    notes.push({
+      source: 'jira',
+      label: 'Jira release issues',
+      state: 'partial',
+      message:
+        'Only retrieved visible Jira issue pages were evaluated; remaining pages and inaccessible issues are outside this assessment.',
+    });
+  }
+
+  if (context.issues.length === 0) {
+    notes.push({
+      source: 'release',
+      label: 'Release scope',
+      state: 'empty',
+      message: 'No visible Jira issues were available to evaluate.',
+    });
+  }
+
+  if (!sourceHasData(sources.confluence)) {
+    notes.push({
+      source: 'confluence',
+      label: 'Confluence',
+      state:
+        sources.confluence.state === 'denied' || sources.confluence.state === 'error'
+          ? sources.confluence.state
+          : 'unavailable',
+      message:
+        'Confluence pages and requirement/decision history are not collected in the release-wide risk check.',
+    });
+  }
+
+  if (!sourceHasData(sources.bitbucket)) {
+    notes.push({
+      source: 'bitbucket',
+      label: 'Bitbucket',
+      state:
+        sources.bitbucket.state === 'denied' || sources.bitbucket.state === 'error'
+          ? sources.bitbucket.state
+          : 'unavailable',
+      message:
+        'Bitbucket pull requests are not connected; unreviewed pull request checks could not run.',
+    });
+  }
+
+  if (!sourceHasData(sources.teamworkGraph)) {
+    notes.push({
+      source: 'teamworkGraph',
+      label: 'Teamwork Graph',
+      state:
+        sources.teamworkGraph.state === 'denied' || sources.teamworkGraph.state === 'error'
+          ? sources.teamworkGraph.state
+          : 'unavailable',
+      message:
+        'Teamwork Graph is not approved; cross-team dependency and ownership checks could not run.',
+    });
+  }
+
+  return notes;
+}
+
+/** Runs all available deterministic Jira risk rules over a ReleaseContext. */
+export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport {
+  const blockerReport = evaluateOpenBlockersDetailed(context.issues);
+  const criteriaReport = evaluateMissingAcceptanceCriteria(context.issues);
+
+  const rawFindings: RiskFinding[] = [
+    ...blockerReport.findings.map(blockerToRiskFinding),
+    ...criteriaReport.findings,
+  ];
+  const findings = [...new Map(rawFindings.map((finding) => [finding.id, finding])).values()];
+
+  const score = calculateConfidenceScore(findings);
+
+  const notEvaluatedItems: NotEvaluatedItem[] = [];
+  for (const evaluation of blockerReport.evaluations) {
+    if (evaluation.outcome === 'not-evaluated') {
+      notEvaluatedItems.push({
+        ruleId: 'unresolved-release-blocker',
+        scope: evaluation.issueKey || evaluation.issueId || 'Unknown issue',
+        reason: evaluation.reason,
+      });
+    }
+  }
+  for (const evaluation of blockerReport.linkedEvaluations) {
+    if (evaluation.outcome === 'not-evaluated') {
+      const target = evaluation.targetIssueKey ?? evaluation.targetIssueId;
+      notEvaluatedItems.push({
+        ruleId: 'unresolved-linked-blocker',
+        scope: target ? `${evaluation.issueKey} -> ${target}` : evaluation.issueKey,
+        reason: evaluation.reason,
+      });
+    }
+  }
+  for (const evaluation of criteriaReport.evaluations) {
+    if (evaluation.outcome === 'not-evaluated') {
+      notEvaluatedItems.push({
+        ruleId: MISSING_AC_RULE_ID,
+        scope: evaluation.issueKey || evaluation.issueId || 'Unknown issue',
+        reason: evaluation.reason,
+      });
+    }
+  }
+
+  const labelFindingCount = blockerReport.evaluations.filter((e) => e.outcome === 'match').length;
+  const ruleSummaries: RuleEvaluationSummary[] = [
+    {
+      ruleId: 'unresolved-release-blocker',
+      label: 'Open release blockers (label)',
+      evaluatedCount: blockerReport.evaluatedCount,
+      notEvaluatedCount: blockerReport.notEvaluatedCount,
+      findingCount: labelFindingCount,
+    },
+    {
+      ruleId: 'unresolved-linked-blocker',
+      label: 'Open release blockers (Jira links)',
+      evaluatedCount: blockerReport.linkedEvaluatedCount,
+      notEvaluatedCount: blockerReport.linkedNotEvaluatedCount,
+      findingCount: blockerReport.linkedFindings.length,
+    },
+    {
+      ruleId: MISSING_AC_RULE_ID,
+      label: 'Missing or short acceptance criteria',
+      evaluatedCount: criteriaReport.evaluatedCount,
+      notEvaluatedCount: criteriaReport.notEvaluatedCount,
+      findingCount: criteriaReport.findings.length,
+    },
+  ];
+
+  const unavailableSources = collectUnavailableSources(context);
+
+  return {
+    ...score,
+    findings,
+    ruleSummaries,
+    notEvaluatedItems,
+    unavailableSources,
+    isPartialAssessment: notEvaluatedItems.length > 0 || unavailableSources.length > 0,
+    assessedAt: context.collectionWindow.lastCollectedAt,
+  };
+}

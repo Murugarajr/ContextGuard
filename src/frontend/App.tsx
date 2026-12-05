@@ -5,11 +5,15 @@ import { EmptyState } from './components/EmptyState';
 import { ErrorState } from './components/ErrorState';
 import { IssueContextDetails } from './components/IssueContextDetails';
 import { BlockerFindings } from './components/BlockerFindings';
+import { ConfidenceHeader } from './components/ConfidenceHeader';
+import { RiskCard } from './components/RiskCard';
 import { ReleaseSelector } from './components/ReleaseSelector';
 import { ReleaseSnapshots } from './components/ReleaseSnapshots';
 import { useReleaseContext } from './hooks/useReleaseContext';
 import { ContextMap } from './components/ContextMap';
 import { assembleReleaseContext } from '../shared/context/releaseContext';
+import { evaluateReleaseRisk } from '../shared/risk/engine';
+import { MISSING_AC_RULE_ID } from '../shared/risk/missingAcceptanceCriteria';
 import type { ReleaseOption, ReleaseOptionsPage } from '../shared/types/release';
 
 export default function App() {
@@ -152,6 +156,15 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
     };
   }, []);
   const visibleData = context.data;
+  const releaseContext = visibleData ? assembleReleaseContext(visibleData) : undefined;
+  const riskReport = releaseContext ? evaluateReleaseRisk(releaseContext) : undefined;
+  const criteriaFindings =
+    riskReport?.findings.filter((finding) => finding.ruleId === MISSING_AC_RULE_ID) ?? [];
+  const criteriaSummary = riskReport?.ruleSummaries.find(
+    (summary) => summary.ruleId === MISSING_AC_RULE_ID,
+  );
+  const criteriaUnevaluated =
+    riskReport?.notEvaluatedItems.filter((item) => item.ruleId === MISSING_AC_RULE_ID) ?? [];
   function openIssue(url: string, key: string) {
     setLinkError('');
     void router
@@ -210,8 +223,49 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
             release readiness. Collection time records retrieval time; Jira search may lag recent
             edits.
           </p>
+          {riskReport && <ConfidenceHeader report={riskReport} />}
           <BlockerFindings context={visibleData} openEvidence={openIssue} />
-          <ContextMap context={assembleReleaseContext(visibleData)} openLink={openIssue} />
+          {riskReport && criteriaSummary && (
+            <section className="risk-findings" aria-label="Acceptance criteria check">
+              <h3>Acceptance criteria check</h3>
+              <p className="muted">
+                Acceptance criteria: {criteriaSummary.evaluatedCount} evaluated ·{' '}
+                {criteriaSummary.notEvaluatedCount} not evaluated ({visibleData.issues.length}{' '}
+                retrieved visible issues)
+              </p>
+              {criteriaFindings.length > 0 ? (
+                <ul className="finding-list">
+                  {criteriaFindings.map((finding) => (
+                    <RiskCard key={finding.id} finding={finding} openEvidence={openIssue} />
+                  ))}
+                </ul>
+              ) : criteriaSummary.evaluatedCount > 0 ? (
+                <p>No missing or short acceptance criteria in evaluated issues.</p>
+              ) : (
+                <p>
+                  {criteriaSummary.notEvaluatedCount > 0
+                    ? 'Acceptance criteria check not evaluated'
+                    : 'No retrieved issues to evaluate'}
+                </p>
+              )}
+              {criteriaUnevaluated.length > 0 && (
+                <details className="unevaluated-issues">
+                  <summary>
+                    Acceptance criteria not evaluated: {criteriaUnevaluated.length}{' '}
+                    {criteriaUnevaluated.length === 1 ? 'issue' : 'issues'} — evidence unavailable
+                  </summary>
+                  <ul>
+                    {criteriaUnevaluated.map((item, index) => (
+                      <li key={`${item.scope}:${index}`}>
+                        {item.scope}: {item.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </section>
+          )}
+          <ContextMap context={releaseContext!} openLink={openIssue} />
           {visibleData.issues.length === 0 ? (
             <EmptyState
               title={
