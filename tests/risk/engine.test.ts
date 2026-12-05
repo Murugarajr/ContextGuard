@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { assembleReleaseContext } from '../../src/shared/context/releaseContext';
+import {
+  assembleReleaseContext,
+  toConfluenceSourceResult,
+} from '../../src/shared/context/releaseContext';
 import { evaluateReleaseRisk } from '../../src/shared/risk/engine';
 import { calculateConfidenceScore } from '../../src/shared/risk/scoring';
 import { normalizeJiraContext } from '../../src/backend/collectors/jira.issueContext';
@@ -178,6 +181,92 @@ describe('Phase 3 multi-rule risk engine and scoring', () => {
     expect(report.isPartialAssessment).toBe(true);
     expect(report.unavailableSources).toEqual(
       expect.arrayContaining([expect.objectContaining({ source: 'release', state: 'empty' })]),
+    );
+  });
+
+  it('includes staleRequirements findings, deductions, and cap-limited not-evaluated items when Confluence is aggregated', () => {
+    const at = '2026-12-05T12:00:00.000Z';
+    const pay1 = makeIssue(
+      '101',
+      'PAY-1',
+      {
+        description: docWithAc('Verify refund limits and audit logging across services.'),
+        issuelinks: [],
+      },
+      { collectedAt: at },
+    );
+    const confluence = toConfluenceSourceResult({
+      state: 'completed',
+      collectedAt: at,
+      totalReferences: 2,
+      fetchedCount: 1,
+      cappedCount: 1,
+      jiraHasMore: false,
+      jiraDescriptionsPartial: false,
+      pageStates: [
+        {
+          state: 'collected',
+          pageId: '229702',
+          url: '/wiki/pages/viewpage.action?pageId=229702',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt: at },
+          ],
+          collectedAt: at,
+          data: {
+            title: { state: 'available', value: 'Payment Architecture' },
+            version: { state: 'available', value: 3 },
+            ownerId: { state: 'available', value: 'owner-1' },
+            modifiedAt: { state: 'available', value: '2026-07-01T10:00:00.000Z' },
+            content: { state: 'available', text: 'Architecture details', reasons: [] },
+            classification: 'unverified',
+          },
+          labels: { state: 'not-requested' },
+          versions: { state: 'not-requested' },
+        },
+        {
+          state: 'not-collected',
+          pageId: '229703',
+          url: '/wiki/pages/viewpage.action?pageId=229703',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt: at },
+          ],
+          reason: 'limit-reached',
+        },
+      ],
+    });
+
+    const context = assembleReleaseContext(
+      {
+        ...blockerContext,
+        issues: [pay1],
+        coverage: { ...blockerContext.coverage, firstCollectedAt: at, lastCollectedAt: at },
+      },
+      { confluence },
+    );
+    const report = evaluateReleaseRisk(context);
+
+    expect(report.confidenceScore).toBe(95);
+    expect(report.totalDeductions).toBe(5);
+    expect(report.deductions).toEqual([
+      expect.objectContaining({
+        findingId: 'stale-requirement:229702',
+        ruleId: 'stale-requirement',
+        amount: 5,
+      }),
+    ]);
+    expect(report.notEvaluatedItems).toContainEqual(
+      expect.objectContaining({
+        ruleId: 'stale-requirement',
+        scope: 'Confluence page 229703',
+        reason: expect.stringContaining('cap was reached'),
+      }),
+    );
+    expect(report.unavailableSources).toContainEqual(
+      expect.objectContaining({
+        source: 'confluence',
+        state: 'partial',
+        message: expect.stringContaining('exceeded the cap'),
+      }),
     );
   });
 });

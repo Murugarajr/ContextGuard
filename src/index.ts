@@ -18,6 +18,7 @@ const snapshots = createSnapshotHandlers(new ReleaseSnapshotService(collector, k
 resolver.define('listReleases', handlers.listReleases);
 resolver.define('getReleaseIssues', handlers.getReleaseIssues);
 resolver.define('getConfluencePage', handlers.getConfluencePage);
+resolver.define('getReleaseConfluencePages', handlers.getReleaseConfluencePages);
 resolver.define('saveSnapshot', snapshots.saveSnapshot);
 resolver.define('listSnapshots', snapshots.listSnapshots);
 resolver.define('getSnapshot', snapshots.getSnapshot);

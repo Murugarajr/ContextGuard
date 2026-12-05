@@ -6,6 +6,8 @@ import type {
   ReleaseSelection,
 } from '../../shared/types/release';
 import type { JiraIssueData, JiraReader, JiraVersion, SearchPage } from './jira.types';
+import type { ConfluenceReferenceCandidate } from '../../shared/types/confluence';
+import { MAX_JIRA_PAGES_FOR_CONFLUENCE } from '../../shared/types/confluence';
 import { assertProjectAccess, trustedSiteOrigin } from '../permissions/accessControl';
 import { AppError } from '../utils/errors';
 import { normalizeJiraIssue } from './jira.normalization';
@@ -185,6 +187,84 @@ export class JiraReleaseCollector {
         'This supported same-site reference is unavailable in the collected issue description.',
       );
     return { state: 'available' as const, reference, origin };
+  }
+
+  /** Collect and deduplicate same-site Confluence page references across a release's Jira issues. */
+  async releaseReferences(projectId: string, selected: ReleaseSelection) {
+    await assertProjectAccess(this.jira, projectId);
+    const { clause } = await this.releaseScope(projectId, selected);
+    const collection = await this.snapshotIssues(projectId, clause, MAX_JIRA_PAGES_FOR_CONFLUENCE);
+    let info: unknown;
+    try {
+      info = await this.jira.serverInfo();
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      console.error(JSON.stringify({ event: 'site_lookup_failed', code: error.code }));
+      return { state: 'site-lookup-failed' as const };
+    }
+    const site = trustedSiteOrigin(info);
+    if (!site.ok) {
+      console.error(JSON.stringify({ event: 'site_identity_rejected', reason: site.reason }));
+      return { state: 'site-unavailable' as const };
+    }
+    const origin = site.origin;
+    const candidates = new Map<string, ConfluenceReferenceCandidate>();
+    let jiraDescriptionsPartial = false;
+
+    for (const issue of collection.issues) {
+      if (issue.descriptionReferences.state === 'unavailable') {
+        jiraDescriptionsPartial = true;
+        continue;
+      }
+      if (issue.descriptionReferences.extraction === 'partial') {
+        jiraDescriptionsPartial = true;
+      }
+      const scoped = scopeDescriptionReferences(issue.descriptionReferences, origin);
+      if (scoped.state === 'site-unavailable') {
+        return { state: 'site-unavailable' as const };
+      }
+      if (scoped.state !== 'available') {
+        jiraDescriptionsPartial = true;
+        continue;
+      }
+      if (scoped.extraction === 'partial') jiraDescriptionsPartial = true;
+      const issueRef = {
+        issueId: issue.id,
+        issueKey: issue.key,
+        issueUrl: issue.url,
+        collectedAt: issue.collectedAt,
+      };
+      for (const reference of scoped.references) {
+        const existing = candidates.get(reference.pageId);
+        if (existing) {
+          if (!existing.referencedBy.some((item) => item.issueId === issue.id)) {
+            existing.referencedBy.push(issueRef);
+          }
+          existing.reference = {
+            ...existing.reference,
+            occurrences: [...existing.reference.occurrences, ...reference.occurrences],
+          };
+        } else {
+          candidates.set(reference.pageId, {
+            pageId: reference.pageId,
+            url: reference.url,
+            reference: {
+              ...reference,
+              occurrences: [...reference.occurrences],
+            },
+            referencedBy: [issueRef],
+          });
+        }
+      }
+    }
+
+    return {
+      state: 'completed' as const,
+      origin,
+      candidates: [...candidates.values()],
+      jiraHasMore: collection.hasMore,
+      jiraDescriptionsPartial,
+    };
   }
 
   /** Project access and release scope as the invoking user: exactly three Jira requests. */

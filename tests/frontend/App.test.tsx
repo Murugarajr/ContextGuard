@@ -963,4 +963,133 @@ describe('project page', () => {
     ).toBeNull();
     expect(screen.getByText('No deductions from evaluated Jira rules.')).toBeTruthy();
   });
+
+  it('collects referenced Confluence pages on click, renders stale-requirement findings, and clears on refresh', async () => {
+    const firstTime = '2026-12-05T12:00:00.000Z';
+    const secondTime = '2026-12-05T13:00:00.000Z';
+    const pay1 = {
+      ...blockerIssue,
+      labels: { state: 'available' as const, value: [] },
+      collectedAt: firstTime,
+      descriptionReferences: referencesFor(adfDocument(textLink(pageUrl('229702')))),
+      jiraContext: normalizeJiraContext(
+        {
+          description: {
+            type: 'doc',
+            version: 1,
+            content: [
+              {
+                type: 'heading',
+                attrs: { level: 2 },
+                content: [{ type: 'text', text: 'Acceptance criteria' }],
+              },
+              {
+                type: 'paragraph',
+                content: [
+                  {
+                    type: 'text',
+                    text: 'Refund requests validate limits and persist an audit record.',
+                  },
+                ],
+              },
+            ],
+          },
+          issuelinks: [],
+        },
+        'PAY-1',
+        firstTime,
+      ),
+    };
+    const page1 = {
+      ...blockerContext,
+      release,
+      collectedAt: firstTime,
+      issues: [pay1],
+      coverage: {
+        ...blockerContext.coverage,
+        firstCollectedAt: firstTime,
+        lastCollectedAt: firstTime,
+      },
+    };
+    const page2 = {
+      ...page1,
+      collectedAt: secondTime,
+      issues: [{ ...pay1, collectedAt: secondTime }],
+      coverage: {
+        ...blockerContext.coverage,
+        firstCollectedAt: secondTime,
+        lastCollectedAt: secondTime,
+      },
+    };
+    const confluenceResponse = {
+      ok: true,
+      data: {
+        state: 'completed',
+        collectedAt: firstTime,
+        totalReferences: 1,
+        fetchedCount: 1,
+        cappedCount: 0,
+        jiraHasMore: false,
+        jiraDescriptionsPartial: false,
+        pageStates: [
+          {
+            state: 'collected',
+            pageId: '229702',
+            url: '/wiki/pages/viewpage.action?pageId=229702',
+            referencedBy: [
+              {
+                issueId: '101',
+                issueKey: 'PAY-1',
+                issueUrl: '/browse/PAY-1',
+                collectedAt: firstTime,
+              },
+            ],
+            collectedAt: firstTime,
+            data: {
+              title: { state: 'available', value: 'Legacy Payment Spec' },
+              version: { state: 'available', value: 4 },
+              ownerId: { state: 'available', value: 'owner-1' },
+              modifiedAt: { state: 'available', value: '2026-07-01T10:00:00.000Z' },
+              content: { state: 'available', text: 'Old spec text', reasons: [] },
+              classification: 'unverified',
+            },
+            labels: { state: 'not-requested' },
+            versions: { state: 'not-requested' },
+          },
+        ],
+      },
+    };
+
+    vi.mocked(invoke)
+      .mockResolvedValueOnce(options)
+      .mockResolvedValueOnce({ ok: true, data: page1 })
+      .mockResolvedValueOnce(confluenceResponse)
+      .mockResolvedValueOnce({ ok: true, data: page2 });
+
+    render(<App />);
+    await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+    expect(
+      await screen.findByRole('heading', { name: 'Release confidence: 100 / 100' }),
+    ).toBeTruthy();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Collect referenced Confluence pages' }),
+    );
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Stale requirement page: Legacy Payment Spec (229702)',
+      }),
+    ).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Release confidence: 95 / 100' })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh issues' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Release confidence: 100 / 100' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('heading', {
+        name: 'Stale requirement page: Legacy Payment Spec (229702)',
+      }),
+    ).toBeNull();
+  });
 });

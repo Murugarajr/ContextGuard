@@ -1,5 +1,15 @@
 # Architecture and implementation decisions
 
+## 2026-12-05 — Cap release Confluence aggregation at 5 pages and trigger explicitly
+
+**Context:** Aggregating Confluence pages referenced across a release's Jira issues could otherwise trigger unbounded Confluence reads or hit rate/latency limits if run automatically on every release load.
+
+**Decision:** Add an explicit user-triggered resolver `getReleaseConfluencePages` (via **Collect referenced Confluence pages**) rather than automatically crawling Confluence on `getReleaseIssues`. Re-validate project/release/serverInfo on the backend, scan at most `2` Jira search pages (`MAX_JIRA_PAGES_FOR_CONFLUENCE`), deduplicate references by `pageId`, and cap fetching at `RELEASE_CONFLUENCE_PAGE_CAP = 5` sequentially (stopping early on `not-connected`, `authentication-required`, or `rate-limited`). Excess pages are recorded as `not-collected` (`limit-reached`).
+
+**Staleness policy (`staleRequirements`):** Without inventing an uncollected "review date" field, evaluate collected Confluence pages against: (1) `> 90` days since `modifiedAt` relative to `collectionWindow.lastCollectedAt`, or (2) `modifiedAt` newer than a referencing `Done` issue's `updatedAt` (`medium`, `-5` pts). Missing metadata, cap-limited, denied, failed, or unrequested pages are marked `not-evaluated`.
+
+**Consequences:** Preserves existing `getReleaseIssues` and snapshot fast paths, keeps Confluence API calls bounded (`<= 25` GETs worst-case, `<= 15` typical), and avoids false staleness findings when evidence is unavailable. Live deployment and verification remain pending separate approval.
+
 ## 2026-11-07 — Extend Jira evidence and shared context without granting new source access
 
 **Context:** The user authorized sequential Phase 2 implementation and testing, with prior scope/installation/deployment approval boundaries still in force. Current Jira evidence supports a safe first increment; the other sources and storage need separate access design.

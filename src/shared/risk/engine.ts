@@ -11,6 +11,7 @@ import type {
 import { sourceHasData } from '../context/releaseContext';
 import { evaluateMissingAcceptanceCriteria, MISSING_AC_RULE_ID } from './missingAcceptanceCriteria';
 import { evaluateOpenBlockersDetailed } from './openBlockers';
+import { evaluateStaleRequirements, STALE_REQUIREMENT_RULE_ID } from './staleRequirements';
 import { calculateConfidenceScore } from './scoring';
 
 export const CRITICAL_BLOCKER_DEDUCTION = 25;
@@ -97,7 +98,21 @@ function collectUnavailableSources(context: ReleaseContext): UnavailableSourceNo
           ? sources.confluence.state
           : 'unavailable',
       message:
-        'Confluence pages and requirement/decision history are not collected in the release-wide risk check.',
+        sources.confluence.state === 'denied'
+          ? 'Confluence access was denied for the current user.'
+          : sources.confluence.state === 'error'
+            ? `Confluence release aggregation failed (${sources.confluence.code}).`
+            : 'Confluence pages and requirement/decision history are not collected in the release-wide risk check.',
+    });
+  } else if (sources.confluence.state === 'partial') {
+    notes.push({
+      source: 'confluence',
+      label: 'Confluence',
+      state: 'partial',
+      message:
+        sources.confluence.data.cappedCount && sources.confluence.data.cappedCount > 0
+          ? `Only the first ${sources.confluence.data.pages.length} collected Confluence pages were inspected; ${sources.confluence.data.cappedCount} additional referenced pages exceeded the cap.`
+          : 'Confluence release aggregation is partial; some referenced pages or descriptions could not be fully collected.',
     });
   }
 
@@ -134,10 +149,12 @@ function collectUnavailableSources(context: ReleaseContext): UnavailableSourceNo
 export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport {
   const blockerReport = evaluateOpenBlockersDetailed(context.issues);
   const criteriaReport = evaluateMissingAcceptanceCriteria(context.issues);
+  const staleReport = evaluateStaleRequirements(context);
 
   const rawFindings: RiskFinding[] = [
     ...blockerReport.findings.map(blockerToRiskFinding),
     ...criteriaReport.findings,
+    ...staleReport.findings,
   ];
   const findings = [...new Map(rawFindings.map((finding) => [finding.id, finding])).values()];
 
@@ -172,6 +189,17 @@ export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport 
       });
     }
   }
+  for (const evaluation of staleReport.evaluations) {
+    if (evaluation.outcome === 'not-evaluated') {
+      notEvaluatedItems.push({
+        ruleId: STALE_REQUIREMENT_RULE_ID,
+        scope: evaluation.pageTitle
+          ? `${evaluation.pageTitle} (${evaluation.pageId})`
+          : `Confluence page ${evaluation.pageId}`,
+        reason: evaluation.reason,
+      });
+    }
+  }
 
   const labelFindingCount = blockerReport.evaluations.filter((e) => e.outcome === 'match').length;
   const ruleSummaries: RuleEvaluationSummary[] = [
@@ -195,6 +223,13 @@ export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport 
       evaluatedCount: criteriaReport.evaluatedCount,
       notEvaluatedCount: criteriaReport.notEvaluatedCount,
       findingCount: criteriaReport.findings.length,
+    },
+    {
+      ruleId: STALE_REQUIREMENT_RULE_ID,
+      label: 'Stale requirement pages',
+      evaluatedCount: staleReport.evaluatedCount,
+      notEvaluatedCount: staleReport.notEvaluatedCount,
+      findingCount: staleReport.findings.length,
     },
   ];
 

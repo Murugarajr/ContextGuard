@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ContextMap } from '../../src/frontend/components/ContextMap';
-import { assembleReleaseContext } from '../../src/shared/context/releaseContext';
+import {
+  assembleReleaseContext,
+  toConfluenceSourceResult,
+} from '../../src/shared/context/releaseContext';
 import { blockerContext } from '../fixtures/releaseContext';
 
 afterEach(cleanup);
@@ -64,5 +67,75 @@ describe('grouped release context map', () => {
     const group = screen.getByRole('region', { name: 'Bitbucket context group' });
     expect(within(group).getByText(/Access denied/)).toBeTruthy();
     expect(group.querySelector('time')).toBeNull();
+  });
+
+  it('displays collected Confluence pages alongside cap-limited and failed pages', async () => {
+    const openLink = vi.fn();
+    const collectedAt = '2026-12-05T12:00:00.000Z';
+    const confluence = toConfluenceSourceResult({
+      state: 'completed',
+      collectedAt,
+      totalReferences: 3,
+      fetchedCount: 2,
+      cappedCount: 1,
+      jiraHasMore: false,
+      jiraDescriptionsPartial: false,
+      pageStates: [
+        {
+          state: 'collected',
+          pageId: '229702',
+          url: '/wiki/pages/viewpage.action?pageId=229702',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt },
+          ],
+          collectedAt,
+          data: {
+            title: { state: 'available', value: 'Refund Decision' },
+            version: { state: 'available', value: 2 },
+            ownerId: { state: 'available', value: 'owner-1' },
+            modifiedAt: { state: 'available', value: '2026-11-20T12:00:00.000Z' },
+            content: { state: 'available', text: 'Decision details', reasons: [] },
+            classification: 'unverified',
+          },
+          labels: { state: 'not-requested' },
+          versions: { state: 'not-requested' },
+        },
+        {
+          state: 'denied',
+          pageId: '229703',
+          url: '/wiki/pages/viewpage.action?pageId=229703',
+          referencedBy: [],
+          reason: 'access-denied',
+          attemptedAt: collectedAt,
+        },
+        {
+          state: 'not-collected',
+          pageId: '229704',
+          url: '/wiki/pages/viewpage.action?pageId=229704',
+          referencedBy: [],
+          reason: 'limit-reached',
+        },
+      ],
+    });
+
+    render(
+      <ContextMap
+        context={assembleReleaseContext(blockerContext, { confluence })}
+        openLink={openLink}
+      />,
+    );
+    await userEvent.click(screen.getByText('Release context map'));
+    const group = screen.getByRole('region', { name: 'Confluence context group' });
+    await userEvent.click(within(group).getByRole('button', { name: 'Refund Decision' }));
+    expect(openLink).toHaveBeenCalledWith(
+      '/wiki/pages/viewpage.action?pageId=229702',
+      'Refund Decision',
+    );
+    expect(within(group).getByText(/Version 2/)).toBeTruthy();
+    expect(within(group).getByText(/Referenced by PAY-1/)).toBeTruthy();
+    expect(within(group).getByText(/Page 229703: Access denied \(access-denied\)/)).toBeTruthy();
+    expect(
+      within(group).getByText(/Page 229704: Not collected \(per-release page cap reached\)/),
+    ).toBeTruthy();
   });
 });

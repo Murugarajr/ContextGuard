@@ -1,12 +1,16 @@
 import { extractJiraText } from '../../shared/context/adfText';
-import { CONFLUENCE_LIMITS } from '../../shared/types/confluence';
-import type {
-  ConfluenceCollection,
-  ConfluenceFailure,
-  ConfluenceList,
-  ConfluenceVersion,
-  PageProvenance,
-  ConfluencePageData,
+import {
+  CONFLUENCE_LIMITS,
+  RELEASE_CONFLUENCE_PAGE_CAP,
+  type AggregatedConfluencePageState,
+  type ConfluenceCollection,
+  type ConfluenceFailure,
+  type ConfluenceList,
+  type ConfluencePageData,
+  type ConfluenceReferenceCandidate,
+  type ConfluenceVersion,
+  type PageProvenance,
+  type ReleaseConfluenceResult,
 } from '../../shared/types/confluence';
 import type { DescriptionReference } from '../../shared/types/description';
 import type { ContextField } from '../../shared/types/release';
@@ -222,6 +226,110 @@ export class ConfluenceCollector {
       evidence,
     );
     return { ...base, page, labels, versions };
+  }
+
+  /** Collect at most `RELEASE_CONFLUENCE_PAGE_CAP` unique referenced Confluence pages for a release. */
+  async collectForRelease(
+    candidates: readonly ConfluenceReferenceCandidate[],
+    origin: string,
+    cloudId: unknown,
+    jiraMeta: { jiraHasMore: boolean; jiraDescriptionsPartial: boolean },
+    cap: number = RELEASE_CONFLUENCE_PAGE_CAP,
+  ): Promise<ReleaseConfluenceResult> {
+    const safeCap = Math.max(0, Math.floor(cap));
+    const attemptedAt = new Date().toISOString();
+    const cappedCount = Math.max(0, candidates.length - safeCap);
+
+    if (this.connection(cloudId) === 'not-connected') {
+      return {
+        state: 'not-connected',
+        attemptedAt,
+        totalReferences: candidates.length,
+        cappedCount,
+        pageStates: candidates.map((candidate) => ({
+          state: 'not-collected',
+          pageId: candidate.pageId,
+          url: candidate.url,
+          referencedBy: candidate.referencedBy,
+          reason: 'not-connected',
+        })),
+        jiraHasMore: jiraMeta.jiraHasMore,
+        jiraDescriptionsPartial: jiraMeta.jiraDescriptionsPartial,
+      };
+    }
+
+    const toFetch = candidates.slice(0, safeCap);
+    const beyondCap = candidates.slice(safeCap);
+    const pageStates: AggregatedConfluencePageState[] = [];
+    let fetchedCount = 0;
+
+    for (let index = 0; index < toFetch.length; index++) {
+      const candidate = toFetch[index]!;
+      const result = await this.collect(candidate.reference, origin, cloudId);
+      fetchedCount++;
+
+      if (result.page.state === 'available') {
+        pageStates.push({
+          state: 'collected',
+          pageId: candidate.pageId,
+          url: result.url,
+          referencedBy: candidate.referencedBy,
+          collectedAt: result.page.evidence.collectedAt,
+          data: result.page.data,
+          labels: result.labels,
+          versions: result.versions,
+        });
+        continue;
+      }
+
+      pageStates.push({
+        state: result.page.state,
+        pageId: candidate.pageId,
+        url: result.url,
+        referencedBy: candidate.referencedBy,
+        reason: result.page.reason,
+        attemptedAt: result.page.attemptedAt,
+      });
+
+      const stopReason = result.page.reason;
+      if (
+        stopReason === 'not-connected' ||
+        stopReason === 'authentication-required' ||
+        stopReason === 'rate-limited'
+      ) {
+        for (const skipped of toFetch.slice(index + 1)) {
+          pageStates.push({
+            state: 'not-collected',
+            pageId: skipped.pageId,
+            url: skipped.url,
+            referencedBy: skipped.referencedBy,
+            reason: stopReason,
+          });
+        }
+        break;
+      }
+    }
+
+    for (const skipped of beyondCap) {
+      pageStates.push({
+        state: 'not-collected',
+        pageId: skipped.pageId,
+        url: skipped.url,
+        referencedBy: skipped.referencedBy,
+        reason: 'limit-reached',
+      });
+    }
+
+    return {
+      state: 'completed',
+      collectedAt: new Date().toISOString(),
+      totalReferences: candidates.length,
+      fetchedCount,
+      cappedCount,
+      pageStates,
+      jiraHasMore: jiraMeta.jiraHasMore,
+      jiraDescriptionsPartial: jiraMeta.jiraDescriptionsPartial,
+    };
   }
 
   private async list<T>(

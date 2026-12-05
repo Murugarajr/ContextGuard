@@ -1,5 +1,6 @@
 import type { ReleaseIssue, ReleaseIssuesPage, ContextField } from './release';
 import type { ConfluencePage, DecisionRecord, RequirementPage } from './decision';
+import type { AggregatedConfluencePageState } from './confluence';
 import type { EvidenceLink } from './evidence';
 
 export type JiraIssue = ReleaseIssue;
@@ -68,6 +69,10 @@ export type ConfluenceContext = {
   pages: ConfluencePage[];
   decisions: DecisionRecord[];
   requirements: RequirementPage[];
+  pageStates?: AggregatedConfluencePageState[];
+  cappedCount?: number;
+  jiraHasMore?: boolean;
+  jiraDescriptionsPartial?: boolean;
 };
 export type GraphContext = {
   people: Person[];

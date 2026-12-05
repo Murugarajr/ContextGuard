@@ -1,10 +1,13 @@
 import type {
+  ConfluenceContext,
   ContextSources,
   ReleaseContext,
   SourceResult,
   Person,
   ContextRelationship,
 } from '../types/context';
+import type { ConfluencePage } from '../types/decision';
+import type { ReleaseConfluenceResult } from '../types/confluence';
 import type { ReleaseIssuesPage } from '../types/release';
 import type { EvidenceLink } from '../types/evidence';
 
@@ -12,6 +15,108 @@ export function sourceHasData<T>(
   source: SourceResult<T>,
 ): source is Extract<SourceResult<T>, { data: T }> {
   return source.state === 'available' || source.state === 'partial';
+}
+
+/** Converts backend bounded Confluence aggregation output into a normalized SourceResult. */
+export function toConfluenceSourceResult(
+  result: ReleaseConfluenceResult,
+): SourceResult<ConfluenceContext> {
+  if (result.state === 'not-connected') {
+    return { state: 'unavailable', reason: 'not-connected' };
+  }
+  if (result.state !== 'completed') {
+    return { state: 'error', code: result.state, attemptedAt: result.attemptedAt };
+  }
+
+  const pages: ConfluencePage[] = [];
+  let hasUnavailableOrFailed = false;
+  let allDenied = result.pageStates.length > 0;
+  let firstErrorCode: string | undefined;
+
+  for (const entry of result.pageStates) {
+    if (entry.state === 'collected') {
+      allDenied = false;
+      const title =
+        entry.data.title.state === 'available' ? entry.data.title.value : 'Title unavailable';
+      const version = entry.data.version.state === 'available' ? entry.data.version.value : 0;
+      const rawContent = entry.data.content;
+      const content =
+        rawContent.state === 'unavailable'
+          ? {
+              state: 'unavailable' as const,
+              reason:
+                rawContent.reason === 'missing' ? ('missing' as const) : ('malformed' as const),
+            }
+          : { state: 'available' as const, value: rawContent.text };
+      const labels =
+        entry.labels.state === 'available' || entry.labels.state === 'partial'
+          ? { state: 'available' as const, value: entry.labels.items }
+          : { state: 'unavailable' as const, reason: 'missing' as const };
+      const evidenceLink: EvidenceLink = {
+        id: `confluence:${entry.pageId}`,
+        source: 'confluence',
+        type: 'confluence-page',
+        label: title,
+        objectKey: entry.pageId,
+        url: entry.url,
+        collectedAt: entry.collectedAt,
+        ...(version > 0 ? { sourceVersion: version } : {}),
+      };
+      pages.push({
+        id: entry.pageId,
+        title,
+        version,
+        content,
+        labels,
+        ownerId: entry.data.ownerId,
+        modifiedAt: entry.data.modifiedAt,
+        classification: 'unverified',
+        classificationEvidence: [],
+        evidence: [evidenceLink],
+      });
+    } else {
+      hasUnavailableOrFailed = true;
+      if (entry.state !== 'denied') {
+        allDenied = false;
+        firstErrorCode ??= entry.reason;
+      }
+    }
+  }
+
+  if (pages.length === 0 && result.totalReferences > 0) {
+    if (allDenied) {
+      return { state: 'denied', code: 'access-denied', attemptedAt: result.collectedAt };
+    }
+    return {
+      state: 'error',
+      code: firstErrorCode ?? 'upstream-error',
+      attemptedAt: result.collectedAt,
+    };
+  }
+
+  const isPartial =
+    result.cappedCount > 0 ||
+    hasUnavailableOrFailed ||
+    result.jiraHasMore ||
+    result.jiraDescriptionsPartial;
+
+  return {
+    state: isPartial ? 'partial' : 'available',
+    data: {
+      pages,
+      decisions: [],
+      requirements: [],
+      pageStates: result.pageStates,
+      cappedCount: result.cappedCount,
+      jiraHasMore: result.jiraHasMore,
+      jiraDescriptionsPartial: result.jiraDescriptionsPartial,
+    },
+    collectedAt: result.collectedAt,
+    coverage: {
+      hasMore: result.cappedCount > 0 || result.jiraHasMore,
+      scope: 'explicitly-referenced-pages',
+    },
+  };
 }
 
 /** Pure assembly over normalized observations; never fetches or authorizes another source. */

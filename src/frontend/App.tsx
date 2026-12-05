@@ -10,10 +10,13 @@ import { RiskCard } from './components/RiskCard';
 import { ReleaseSelector } from './components/ReleaseSelector';
 import { ReleaseSnapshots } from './components/ReleaseSnapshots';
 import { useReleaseContext } from './hooks/useReleaseContext';
+import { useReleaseConfluence } from './hooks/useReleaseConfluence';
 import { ContextMap } from './components/ContextMap';
 import { assembleReleaseContext } from '../shared/context/releaseContext';
 import { evaluateReleaseRisk } from '../shared/risk/engine';
 import { MISSING_AC_RULE_ID } from '../shared/risk/missingAcceptanceCriteria';
+import { STALE_REQUIREMENT_RULE_ID } from '../shared/risk/staleRequirements';
+import { RELEASE_CONFLUENCE_PAGE_CAP } from '../shared/types/confluence';
 import type { ReleaseOption, ReleaseOptionsPage } from '../shared/types/release';
 
 export default function App() {
@@ -156,7 +159,13 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
     };
   }, []);
   const visibleData = context.data;
-  const releaseContext = visibleData ? assembleReleaseContext(visibleData) : undefined;
+  const confluence = useReleaseConfluence(release, visibleData?.coverage.firstCollectedAt ?? '');
+  const releaseContext = visibleData
+    ? assembleReleaseContext(
+        visibleData,
+        confluence.source ? { confluence: confluence.source } : {},
+      )
+    : undefined;
   const riskReport = releaseContext ? evaluateReleaseRisk(releaseContext) : undefined;
   const criteriaFindings =
     riskReport?.findings.filter((finding) => finding.ruleId === MISSING_AC_RULE_ID) ?? [];
@@ -165,6 +174,13 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
   );
   const criteriaUnevaluated =
     riskReport?.notEvaluatedItems.filter((item) => item.ruleId === MISSING_AC_RULE_ID) ?? [];
+  const staleFindings =
+    riskReport?.findings.filter((finding) => finding.ruleId === STALE_REQUIREMENT_RULE_ID) ?? [];
+  const staleSummary = riskReport?.ruleSummaries.find(
+    (summary) => summary.ruleId === STALE_REQUIREMENT_RULE_ID,
+  );
+  const staleUnevaluated =
+    riskReport?.notEvaluatedItems.filter((item) => item.ruleId === STALE_REQUIREMENT_RULE_ID) ?? [];
   function openIssue(url: string, key: string) {
     setLinkError('');
     void router
@@ -256,6 +272,66 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
                   </summary>
                   <ul>
                     {criteriaUnevaluated.map((item, index) => (
+                      <li key={`${item.scope}:${index}`}>
+                        {item.scope}: {item.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </section>
+          )}
+          {riskReport && staleSummary && (
+            <section className="risk-findings" aria-label="Requirements staleness check">
+              <div className="section-heading">
+                <div>
+                  <h3>Requirements staleness check</h3>
+                  <p className="muted">
+                    Requirements staleness: {staleSummary.evaluatedCount} evaluated ·{' '}
+                    {staleSummary.notEvaluatedCount} not evaluated (cap:{' '}
+                    {RELEASE_CONFLUENCE_PAGE_CAP} referenced pages)
+                  </p>
+                </div>
+                <button disabled={confluence.loading} onClick={() => void confluence.collect()}>
+                  {confluence.loading
+                    ? 'Collecting Confluence pages…'
+                    : confluence.source
+                      ? 'Refresh referenced Confluence pages'
+                      : 'Collect referenced Confluence pages'}
+                </button>
+              </div>
+              {confluence.loading && <p role="status">Collecting referenced Confluence pages…</p>}
+              {confluence.error != null && (
+                <ErrorState error={confluence.error} retry={() => void confluence.collect()} />
+              )}
+              {staleFindings.length > 0 ? (
+                <ul className="finding-list">
+                  {staleFindings.map((finding) => (
+                    <RiskCard key={finding.id} finding={finding} openEvidence={openIssue} />
+                  ))}
+                </ul>
+              ) : staleSummary.evaluatedCount > 0 ? (
+                <p>
+                  No stale requirement pages detected within the 90-day or post-completion policy.
+                </p>
+              ) : !confluence.source ? (
+                <p>
+                  Referenced Confluence pages have not been collected for this release yet. Collect
+                  up to {RELEASE_CONFLUENCE_PAGE_CAP} explicitly referenced same-site pages to check
+                  staleness.
+                </p>
+              ) : (
+                <p>No collected Confluence pages could be evaluated for staleness.</p>
+              )}
+              {staleUnevaluated.length > 0 && (
+                <details className="unevaluated-issues">
+                  <summary>
+                    Requirements staleness not evaluated: {staleUnevaluated.length}{' '}
+                    {staleUnevaluated.length === 1 ? 'page' : 'pages'} — not collected or evidence
+                    unavailable
+                  </summary>
+                  <ul>
+                    {staleUnevaluated.map((item, index) => (
                       <li key={`${item.scope}:${index}`}>
                         {item.scope}: {item.reason}
                       </li>

@@ -94,6 +94,22 @@ export type AcceptanceCriteriaReport = {
   notEvaluatedCount: number;
 };
 
+export type StaleRequirementEvaluation = {
+  pageId: string;
+  pageTitle?: string;
+} & (
+  | { outcome: 'match'; finding: RiskFinding }
+  | { outcome: 'no-match' }
+  | { outcome: 'not-evaluated'; reason: string }
+);
+
+export type StaleRequirementReport = {
+  evaluations: StaleRequirementEvaluation[];
+  findings: RiskFinding[];
+  evaluatedCount: number;
+  notEvaluatedCount: number;
+};
+
 export type RiskDeduction = {
   findingId: string;
   ruleId: string;

@@ -36,6 +36,27 @@ export function createContextHandlers(
           record(request.context).cloudId,
         );
       }),
+    getReleaseConfluencePages: (request: { payload: unknown; context: unknown }) =>
+      safely(async () => {
+        const projectId = projectFromContext(request.context);
+        const input = record(request.payload);
+        const refs = await collector.releaseReferences(projectId, selection(input.release));
+        if (refs.state !== 'completed') {
+          return { state: refs.state, attemptedAt: new Date().toISOString() };
+        }
+        if (!confluence) {
+          throw new AppError('UPSTREAM_ERROR', 'Confluence collection is unavailable.');
+        }
+        return confluence.collectForRelease(
+          refs.candidates,
+          refs.origin,
+          record(request.context).cloudId,
+          {
+            jiraHasMore: refs.jiraHasMore,
+            jiraDescriptionsPartial: refs.jiraDescriptionsPartial,
+          },
+        );
+      }),
     listReleases: (request: { payload: unknown; context: unknown }) =>
       safely(async () => {
         const projectId = projectFromContext(request.context);

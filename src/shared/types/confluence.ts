@@ -64,9 +64,84 @@ export type ConfluenceCollection = {
   versions: ConfluenceList<ConfluenceVersion>;
 };
 
+export type ConfluenceReferenceIssueRef = {
+  issueId: string;
+  issueKey: string;
+  issueUrl: string;
+  collectedAt: string;
+};
+
+export type ConfluenceReferenceCandidate = {
+  pageId: string;
+  url: string;
+  reference: DescriptionReference;
+  referencedBy: ConfluenceReferenceIssueRef[];
+};
+
+export type AggregatedConfluencePageState =
+  | {
+      state: 'collected';
+      pageId: string;
+      url: string;
+      referencedBy: ConfluenceReferenceIssueRef[];
+      collectedAt: string;
+      data: ConfluencePageData;
+      labels: ConfluenceList<string>;
+      versions: ConfluenceList<ConfluenceVersion>;
+    }
+  | {
+      state: 'not-collected';
+      pageId: string;
+      url: string;
+      referencedBy: ConfluenceReferenceIssueRef[];
+      reason:
+        | 'limit-reached'
+        | 'not-connected'
+        | 'authentication-required'
+        | 'rate-limited'
+        | 'site-unavailable'
+        | 'site-lookup-failed';
+    }
+  | {
+      state: 'unavailable' | 'denied' | 'failed';
+      pageId: string;
+      url: string;
+      referencedBy: ConfluenceReferenceIssueRef[];
+      reason: ConfluenceFailure['reason'];
+      attemptedAt: string;
+    };
+
+export type ReleaseConfluenceResult =
+  | {
+      state: 'site-unavailable' | 'site-lookup-failed';
+      attemptedAt: string;
+    }
+  | {
+      state: 'not-connected';
+      attemptedAt: string;
+      totalReferences: number;
+      cappedCount: number;
+      pageStates: AggregatedConfluencePageState[];
+      jiraHasMore: boolean;
+      jiraDescriptionsPartial: boolean;
+    }
+  | {
+      state: 'completed';
+      collectedAt: string;
+      totalReferences: number;
+      fetchedCount: number;
+      cappedCount: number;
+      pageStates: AggregatedConfluencePageState[];
+      jiraHasMore: boolean;
+      jiraDescriptionsPartial: boolean;
+    };
+
 export const CONFLUENCE_LIMITS = {
   metadataPages: 2,
   labelsPerPage: 50,
   versionsPerPage: 20,
   adfJsonCharacters: 200000,
 } as const;
+
+export const RELEASE_CONFLUENCE_PAGE_CAP = 5;
+export const MAX_JIRA_PAGES_FOR_CONFLUENCE = 2;

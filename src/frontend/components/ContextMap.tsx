@@ -2,6 +2,16 @@ import { useState } from 'react';
 import type { ReleaseContext, SourceResult } from '../../shared/types/context';
 import { sourceHasData } from '../../shared/context/releaseContext';
 
+function pageStateLabel(state: string, reason: string): string {
+  if (state === 'not-collected' && reason === 'limit-reached') {
+    return 'Not collected (per-release page cap reached)';
+  }
+  if (state === 'not-collected') return `Not collected (${reason})`;
+  if (state === 'denied') return `Access denied (${reason})`;
+  if (state === 'failed') return `Retrieval failed (${reason})`;
+  return `Unavailable (${reason})`;
+}
+
 function SourceState<T>({ source }: { source: SourceResult<T> }) {
   if (source.state === 'unavailable') {
     const reasons = {
@@ -37,6 +47,10 @@ export function ContextMap({
   openLink: (url: string, label: string) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const confluenceStates = sourceHasData(context.sources.confluence)
+    ? (context.sources.confluence.data.pageStates ?? [])
+    : [];
+  const uncollectedPages = confluenceStates.filter((item) => item.state !== 'collected');
   return (
     <details className="context-map" onToggle={(event) => setExpanded(event.currentTarget.open)}>
       <summary>Release context map</summary>
@@ -100,19 +114,56 @@ export function ContextMap({
             <SourceState source={context.sources.confluence} />
             {sourceHasData(context.sources.confluence) && (
               <>
-                <ul>
-                  {context.pages.map((page) => (
-                    <li key={page.id}>
-                      {page.title} · Version {page.version} ·{' '}
-                      {page.classification === 'unverified'
-                        ? 'Classification unverified'
-                        : page.classification === 'explicit-decision'
-                          ? 'Explicit decision evidence'
-                          : 'Explicit requirement evidence'}
-                    </li>
-                  ))}
-                </ul>
-                {context.pages.length === 0 && <p>No pages in this collected source result.</p>}
+                {context.pages.length > 0 && (
+                  <ul>
+                    {context.pages.map((page) => {
+                      const stateEntry = confluenceStates.find(
+                        (item) => item.state === 'collected' && item.pageId === page.id,
+                      );
+                      const url = page.evidence[0]?.url;
+                      const refKeys =
+                        stateEntry?.referencedBy.map((item) => item.issueKey).join(', ') ?? '';
+                      return (
+                        <li key={page.id}>
+                          {url ? (
+                            <button className="link" onClick={() => openLink(url, page.title)}>
+                              {page.title}
+                            </button>
+                          ) : (
+                            page.title
+                          )}{' '}
+                          · Version {page.version > 0 ? page.version : 'unavailable'} ·{' '}
+                          {page.modifiedAt.state === 'available'
+                            ? `Modified ${new Date(page.modifiedAt.value).toLocaleString()} · `
+                            : 'Modified time unavailable · '}
+                          {page.classification === 'unverified'
+                            ? 'Classification unverified'
+                            : page.classification === 'explicit-decision'
+                              ? 'Explicit decision evidence'
+                              : 'Explicit requirement evidence'}
+                          {refKeys && ` · Referenced by ${refKeys}`}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {uncollectedPages.length > 0 && (
+                  <>
+                    <h4>Uncollected or unavailable referenced pages</h4>
+                    <ul>
+                      {uncollectedPages.map((entry) => (
+                        <li key={`${entry.pageId}:${entry.state}`}>
+                          Page {entry.pageId}: {pageStateLabel(entry.state, entry.reason)}
+                          {entry.referencedBy.length > 0 &&
+                            ` · Referenced by ${entry.referencedBy.map((r) => r.issueKey).join(', ')}`}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {context.pages.length === 0 && uncollectedPages.length === 0 && (
+                  <p>No pages in this collected source result.</p>
+                )}
               </>
             )}
             <p className="muted">
