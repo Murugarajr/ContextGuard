@@ -6,7 +6,10 @@ import { useReleaseContext } from '../../src/frontend/hooks/useReleaseContext';
 import { blockerContext, blockerIssue } from '../fixtures/releaseContext';
 
 vi.mock('@forge/bridge', () => ({ invoke: vi.fn() }));
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(invoke).mockReset();
+});
 afterEach(cleanup);
 
 function deferred() {

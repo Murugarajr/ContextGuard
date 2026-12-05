@@ -134,3 +134,30 @@ The run artifacts were written to a temporary session scratchpad and are not pre
 - **Experiment 2 was not run.** That experiment would repeat the full suite under synthetic CPU load. Contention therefore remains a hypothesis.
 
 A future timeout should now fail only the test that times out instead of most of `App.test.tsx`. Nothing here fixes the trigger.
+
+## Follow-up 2026-12-05: parallel worker contention and `maxWorkers: 2`
+
+### Root-cause analysis
+
+With `39` test files (`634` tests) on an 8-CPU macOS host, Vitest `5.1.0` defaulted to `pool: 'forks'`, `isolate: true`, and `maxWorkers: 7` (`availableParallelism() - 1`). Running `7` isolated Node child processes concurrently saturated CPU/I/O during `jsdom`, Vite transform, and React/Testing Library startup (`~2.4s–4.3s` startup per worker, `~44s–45s` total), triggering intermittent `5,000 ms` test timeouts (`App.test.tsx`, `ConfluencePageDetails.test.tsx`, `JiraEvidenceDetails.test.tsx`, `ContextMap.test.tsx`, `snapshot.test.ts`, `snapshotPairCompare.test.ts`, `snapshotRetentionScale.test.ts`) and `1,000 ms` `waitFor` event-loop starvation timeouts in `useReleaseContext.test.tsx`.
+
+Additionally, `tests/frontend/useReleaseContext.test.tsx` still used `vi.clearAllMocks()` without `vi.mocked(invoke).mockReset()`, leaving a potential queued-mock cascade amplifier if an earlier test timed out mid-sequence.
+
+### Changes made
+
+- **[vitest.config.ts](../vitest.config.ts):** Added `maxWorkers: 2` while preserving `environment: 'node'`, `isolate: true`, the default `forks` pool, and the strict `5,000 ms` default test timeout.
+- **[tests/frontend/useReleaseContext.test.tsx](../tests/frontend/useReleaseContext.test.tsx):** Added `vi.mocked(invoke).mockReset()` in `beforeEach` alongside `vi.clearAllMocks()`.
+- No production code, `manifest.yml`, scopes, or test assertions were changed, and no tests were skipped or retried.
+
+### Validation evidence (2026-12-05)
+
+| Run                                             | Command         | Result                                                                                | Duration                                        |
+| ----------------------------------------------- | --------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Baseline before fix (default 7 workers, 3 runs) | `npm run check` | Failed intermittently (`2`–`12` tests timed out at `5,000 ms` / `waitFor` `1,000 ms`) | `43.8s`–`45.4s` (`~2.4s`–`4.3s` worker startup) |
+| Post-fix repetition 1                           | `npm run test`  | `39` files, `634/634` passed                                                          | `17.39s`                                        |
+| Post-fix repetition 2                           | `npm run test`  | `39` files, `634/634` passed                                                          | `15.64s`                                        |
+| Post-fix repetition 3                           | `npm run test`  | `39` files, `634/634` passed                                                          | `15.62s` (`~389ms` worker startup)              |
+
+### Remaining known limitations
+
+- Capping `maxWorkers: 2` eliminates local parallel worker startup thrashing under current suite size (`39` files) without relaxing `isolate: true` or the `5,000 ms` test timeout; extreme external host CPU saturation could still slow individual runs, and future growth in jsdom test files should continue to be monitored.
