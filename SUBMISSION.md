@@ -1,22 +1,35 @@
 # ContextGuard submission preparation
 
-**Status:** Phase 1 foundation deployed as app version 2.0.0 and installed on `contextguard-dev.atlassian.net` in the Forge development environment. The user manually verified navigation, ContextGuard page rendering, and the empty state in Atlas Payments (PAY). Release selection, live issue retrieval, and independent backend request success remain pending. This is not a submission-ready MVP.
+**Status:** Deployed up to development version `4.4.0` on `contextguard-dev.atlassian.net` (Forge `jira:projectPage`, `read:jira-work`, `read:page:confluence`, `storage:app`), with a local, undeployed Phase 3 deterministic risk-engine increment verified via `npm run check`. This is an active work-in-progress build—not yet a submission-ready MVP.
 
-ContextGuard is intended for release managers, engineering leads, product managers, and QA leads who need an evidence-backed release decision across work, decisions, code, and dependencies.
+ContextGuard helps release managers, engineering leads, product managers, and QA leads make evidence-backed release decisions across work items, decisions, code, and dependencies.
 
-| Capability            | Implementation status                                                                |
-| --------------------- | ------------------------------------------------------------------------------------ |
-| Forge                 | Custom UI Jira project page, resolvers, invoking-user Jira reads, read-only manifest |
-| Release selection     | Fix version and epic, paginated issue list                                           |
-| Rovo                  | Planned Phase 5; not implemented                                                     |
-| MCP                   | Three read tools planned Phase 6; not implemented                                    |
-| Teamwork Graph        | Planned Phase 2; not implemented                                                     |
-| Risk and confidence   | Planned Phase 3; not implemented                                                     |
-| Decision drift        | Planned Phase 4; not implemented                                                     |
-| Safe checklist writes | Planned Phase 5; not implemented                                                     |
+## Capability status
 
-The MVP target and roadmap are documented in `docs/implementation_plan.md`. Current evidence is limited to the checks recorded in `IMPLEMENTATION_STATUS.md`.
+| Capability          | Implementation status                                                                                                                                          |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Forge foundation    | Custom UI Jira project page (`jira:projectPage`), resolvers, invoking-user `api.asUser()` requests, project/release validation; deployed through `4.4.0`       |
+| Release selection   | Fix version (offset pagination) and epic (`hierarchyLevel === 1`, cursor pagination); deployment-issue selection planned                                       |
+| Jira context        | Labels, resolution, reporter/assignee/participants, links, parent/subtasks, fix versions, description text, explicit `"Acceptance criteria"` heading, comments |
+| Confluence context  | On-demand selected page collection (`getConfluencePage`: ADF body, labels, versions) implemented and narrowly live-observed; release-wide aggregation pending  |
+| Release snapshots   | Forge KVS (`@forge/kvs`) save, list, view (fail-closed paginated visibility checks), compare with current, snapshot-to-snapshot compare, delete (`4.4.0`)      |
+| Risk and confidence | **Local (undeployed):** open label blockers (`-25`), linked blockers (`-25`), missing/short acceptance criteria (`-5`), clamped `0–100` score & deductions     |
+| Bitbucket & Graph   | Not implemented; require separate authorized access/transport/scope design                                                                                     |
+| Decision drift (AI) | Planned Phase 4; not implemented                                                                                                                               |
+| Rovo agent & writes | Planned Phase 5 (agent, actions, pre-release checklist write, audit log); not implemented                                                                      |
+| MCP tools           | Three read-only `rovo:mcp` tools planned Phase 6; not implemented                                                                                              |
 
-Demo instructions: follow `docs/PHASE1_MANUAL_DATA.md` for the user-requested manual version/two-issue setup, after confirming PAY's actual create metadata. No data is seeded automatically. Open ContextGuard in PAY, select the release, and compare its issues with Jira. A full Atlas Payments v4.2 demonstration, public demo video, screenshots, installation link, and judge access instructions remain TODO for the later phases.
+## Current risk and confidence approach
 
-Judge evaluation notes: Phase 1 establishes the Forge/UI/API foundation only. Do not evaluate it as a completed release-confidence agent. The differentiating risk, drift, Rovo, MCP, and graph workflows remain pending.
+ContextGuard uses a **deterministic-first, evidence-bound** risk model (`src/shared/risk/`):
+
+- **Rule outputs use `RiskFinding`:** Each finding cites concrete Jira evidence links, affected objects, severity, explanation, score impact, recommended action, and collection timestamp.
+- **Transparent scoring:** Starts from base `100`, subtracts explicit itemised deductions (`-25` per critical label or linked blocker, `-5` per missing/short acceptance criteria issue), and clamps the result to `0–100`.
+- **No fabricated certainty:** Missing, malformed, partial, or external evidence (such as linked blockers outside retrieved release issues or uncollected descriptions) is explicitly marked `not-evaluated`, and uncollected sources (Confluence release-wide context, Bitbucket, Teamwork Graph) are separated under **Unavailable evidence**.
+
+## Live verification and remaining submission items
+
+- **Live verification boundaries:** Bounded live checks on `contextguard-dev.atlassian.net` verified the Phase 1 fix-version happy path, PAY-1 label blocker and reference rendering, one selected-page Confluence collection (`PAY-1 → 229702` on `3.1.0`), and Forge KVS snapshot/comparison operations (through `4.4.0`). The Phase 3 risk-engine increment is locally tested with mocked transports/bridge only and has not been deployed or live-verified. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [docs/RELEASE_SNAPSHOTS.md](docs/RELEASE_SNAPSHOTS.md).
+- **Demo and submission TODOs:** Follow [docs/PHASE1_MANUAL_DATA.md](docs/PHASE1_MANUAL_DATA.md) for the existing Atlas Payments (`PAY`) setup. Completing remaining Phase 2–6 integrations (Bitbucket, Teamwork Graph, decision drift, Rovo, MCP), deploying the Phase 3+ increments, and preparing the full Atlas Payments v4.2 demo dataset, screenshots, public demo video, installation link, and judge evaluation notes remain TODO.
+
+The authoritative MVP target and roadmap are documented in [docs/implementation_plan.md](docs/implementation_plan.md), and architectural trade-offs are recorded in [DECISIONS.md](DECISIONS.md).

@@ -1,8 +1,17 @@
 # ContextGuard implementation status
 
-Updated: 2026-11-12. Specifications: `docs/implementation_plan.md` and `docs/codex_implementation_prompt.md`.
+Updated: 2026-12-05. Specifications: `docs/implementation_plan.md` and `docs/codex_implementation_prompt.md`.
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
+
+## Phase 3 deterministic risk-engine increment implemented locally — 2026-12-05 (not deployed)
+
+**Implemented and verified locally only; NOT deployed and NOT live-verified.** Built over existing normalized Jira context evidence with no new scopes, external collectors, or `manifest.yml` changes:
+
+- **Linked-blocker branch (`src/shared/risk/openBlockers.ts`):** `evaluateOpenBlockersDetailed` (and `evaluateOpenBlockers` preserving the 4-key `BlockerReport` contract) evaluates explicit Jira `is blocked by` (inward) and `blocks` (outward) links when blocking targets exist within collected release issues, deduplicating reciprocal links and marking external, missing-status, missing-resolution, unavailable, or partial link evidence as `not-evaluated`.
+- **Missing/short acceptance criteria (`src/shared/risk/missingAcceptanceCriteria.ts`):** evaluates `jiraContext.acceptanceCriteria`, distinguishing unavailable descriptions (`not-evaluated`), absent `"Acceptance criteria"` headings, and empty/placeholder/`< 20`-character criteria (`medium`, `-5` pts).
+- **Multi-rule risk engine & scoring (`src/shared/risk/engine.ts`, `src/shared/risk/scoring.ts`):** `evaluateReleaseRisk` orchestrates rules over `ReleaseContext` using `RiskFinding`, computes `100 - totalDeductions` clamped to `0–100` with itemised deductions, and explicitly discloses unavailable sources and not-evaluated items.
+- **UI integration (`ConfidenceHeader.tsx`, `RiskCard.tsx`, `BlockerFindings.tsx`, `App.tsx`):** renders `Release confidence: <score> / 100`, itemised deductions, separated **Unavailable evidence** and **Not-evaluated items** sections, linked-blocker findings, and acceptance-criteria `RiskCard` findings while keeping existing snapshots, context map, table, and error/loading states intact.
 
 ## Scale live checks on development 4.4.0 — 2026-11-12 (provisional; cleanup completed)
 
@@ -28,9 +37,9 @@ The visibility-search pagination fix (`9ba343d`) was deployed to development as 
 - No manifest, package or dependency changes; no new log event.
 - **Still unverified live:** the root cause, and that large snapshots now open. **Phase 2 remains incomplete.**
 
-## Phase 2 Pass 1 (snapshot hardening) implemented locally — 2026-11-12 (not deployed, uncommitted)
+## Phase 2 Pass 1 (snapshot hardening) implemented locally — 2026-11-12 (committed `17c0651`; included in 4.4.0)
 
-**Implemented and verified locally only; NOT deployed and NOT live-verified.** Development remains 4.2.0. Pass 1 of the staged Phase 2 completion covers retention, uninstall, scale and partial snapshots. See [storage expiry check](docs/RELEASE_SNAPSHOTS.md#storage-expiry-check-pass-1).
+**Implemented and verified locally (committed as `17c0651` and included in the subsequent `4.4.0` deployment; expiry flag live check remains unverified).** Pass 1 of the staged Phase 2 completion covers retention, uninstall, scale and partial snapshots. See [storage expiry check](docs/RELEASE_SNAPSHOTS.md#storage-expiry-check-pass-1).
 
 - **Retention:** each listed snapshot now carries a storage-expiry flag (`confirmed`, `missing` or `mismatch`, with a one-day tolerance), shown as a list note when not confirmed. No extra requests; expired snapshots are still hidden by either date. Actual 90-day removal and lazy-deletion timing remain unverified.
 - **Uninstall:** not tested by decision (it would need an uninstall and reinstall with consent); documented as unverified.
@@ -962,23 +971,23 @@ The existing `jira.collector.ts` is a working release collector. The 2026-11-07 
 
 **Access and sequencing:** only the Jira read path is currently installed/permissioned. The bounded local selected Confluence slice is implemented under explicit approval; broader work remains separate. Cloud APIs/access steps are proposed in [PHASE2_ACCESS_PROPOSAL.md](docs/PHASE2_ACCESS_PROPOSAL.md), not executed. Obtain approval before cloud scope/compatibility/installation/connection/consent changes. The linked-blocker rule remains Phase 3. No new scope, deployment, installation or Jira/Confluence edit was performed in this slice.
 
-## Phase 3 — Risk engine (partially implemented; one label-based rule)
+## Phase 3 — Risk engine (partially implemented; Jira blocker, linked-blocker, and acceptance-criteria rules + scoring local)
 
-The existing `openBlockers.ts` is a pure deterministic rule over retrieved visible issues. `BlockerFinding` already includes severity, issue identity, evidence, collection time, explanation and action, and the UI exposes evaluated/not-evaluated counts. The rule does not yet cover linked blockers, other risk categories or score deductions.
+`openBlockers.ts` evaluates both exact `release-blocker` labels and explicit Jira `blocks` / `is blocked by` links over collected release issues, `missingAcceptanceCriteria.ts` evaluates `jiraContext.acceptanceCriteria`, and `engine.ts` + `scoring.ts` compute a clamped `0–100` confidence score with itemised deductions and explicit partial/unavailable/not-evaluated disclosures. Bitbucket, Teamwork Graph, and Confluence release-wide rules remain pending.
 
 - [x] Implement and locally test the first exact-label/null-resolution blocker rule, evidence-linked findings, and compact UI; deployed development 2.2.0. Baseline and positive PAY-1 happy-path observations live-verified; no score or readiness verdict.
 - [x] Complete initial single-page positive blocker happy-path validation: one critical PAY-1 finding, finding content/evidence rendering, manually verified blocker navigation and refresh success, and live-observed PAY-2 nonmatching control. Based on user reports, not comprehensive live validation.
-- [ ] Complete the blocker rule's **linked-blocker** branch using explicit Jira link type/direction and available resolution evidence; arbitrary links or unresolved linked work must not automatically become blockers.
-- [ ] Implement the **missing/short acceptance criteria** rule after identifying its actual field/source and defining the threshold. Missing collection or inaccessible evidence must remain distinguishable from known absent criteria.
+- [x] Complete the blocker rule's **linked-blocker** branch locally using explicit Jira link type/direction and available status/resolution evidence (`evaluateOpenBlockersDetailed` / `evaluateOpenBlockers`); missing/external/unavailable linked evidence stays `not-evaluated`. Undeployed; live-unverified.
+- [x] Implement and locally test the **missing/short acceptance criteria** rule (`missingAcceptanceCriteria.ts`) over `jiraContext.acceptanceCriteria` (explicit `"Acceptance criteria"` heading, `< 20`-char/placeholder threshold), keeping unavailable descriptions `not-evaluated`. Undeployed; live-unverified.
 - [ ] Implement the **unreviewed PR** rule using collected state/reviewers/approvals and explicit issue association evidence.
 - [ ] Implement the **dependency not ready** rule using collected dependency relationships and explicit completion semantics.
 - [ ] Implement the Phase 3 **stale requirements** rule using collected page versions/review metadata and a defined implementation-start/review-age policy. A description link alone cannot supply this evidence. Decision drift remains Phase 4 under the implementation prompt.
-- [x] Define a general `RiskFinding` contract during the Phase 2 shared-model increment; TypeScript passes. This does not enable scoring or additional rules; the current executable blocker still uses its narrow type.
-- [ ] Implement multi-rule orchestration using the general findings contract, retaining evidence, affected objects, severity, explanation, concrete action, detection/collection times, deterministic IDs/deduplication and not-evaluated states.
-- [ ] Define and implement transparent deductions, a score clamped to 0–100 and itemised score UI/tests, including partial/unavailable-context behavior. No score or release-readiness verdict is currently produced; none is authorized by this Phase 2 increment.
-- [ ] Test every additional rule and the scoring/aggregation function, plus UI/integration behavior. Existing blocker fixture tests and limited live happy-path observations do not cover these unimplemented components.
+- [x] Define a general `RiskFinding` contract during the Phase 2 shared-model increment; TypeScript passes.
+- [x] Implement multi-rule orchestration (`src/shared/risk/engine.ts`) locally using `RiskFinding`, retaining evidence, affected objects, severity, explanation, concrete action, detection/collection times, deterministic IDs/deduplication and not-evaluated states. Undeployed; live-unverified.
+- [x] Define and implement transparent deductions and a score clamped to 0–100 (`src/shared/risk/scoring.ts`), plus `ConfidenceHeader` and `RiskCard` UI integration with separated unavailable/not-evaluated disclosures. Undeployed; live-unverified.
+- [x] Test linked-blocker, acceptance criteria, multi-rule orchestration, scoring/clamping, and UI components locally with Vitest; live acceptance and remaining non-Jira rules remain pending.
 
-**Dependencies and acceptance:** linked-blocker/criteria work needs more Jira evidence; PR checks need Bitbucket evidence; requirement staleness needs page content/version/review context; dependency checks need explicit relationships and state. Full Phase 2/3 acceptance remains open. Raw field parity, missing evidence, multi-page retrieval and refresh failure/stale handling remain unverified live; local fixture coverage is not a replacement.
+**Dependencies and acceptance:** PR checks need Bitbucket evidence; requirement staleness needs release-wide Confluence page content/version/review context; dependency checks need explicit Teamwork Graph / cross-source relationships and completion semantics. Full Phase 2/3 acceptance remains open until remaining rules are implemented and verified live.
 
 ## Phase 4 — Decision-drift engine
 
