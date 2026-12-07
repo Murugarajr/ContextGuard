@@ -1,3 +1,4 @@
+import { evaluateSnapshotCommitmentDrift } from '../../shared/drift/snapshotDrift';
 import type {
   ComparedField,
   LinkedBlockerEntry,
@@ -54,6 +55,7 @@ function DiffBody({
   text: DiffText;
 }) {
   const { blockers, linkedBlockers } = diff;
+  const drift = evaluateSnapshotCommitmentDrift(diff);
   const linkedChanges = linkedBlockers
     ? linkedBlockers.added.length +
       linkedBlockers.cleared.length +
@@ -123,6 +125,41 @@ function DiffBody({
             </details>
           )}
         </>
+      )}
+      <h4>Commitment and scope drift</h4>
+      {drift.items.length > 0 ? (
+        <ul className="finding-list">
+          {drift.items.map((item) => (
+            <li key={item.id}>
+              <strong>{item.title}</strong> ({item.severity}, advisory · 0 score impact) —{' '}
+              {item.explanation} (Before: {item.before} · After: {item.after})
+            </li>
+          ))}
+        </ul>
+      ) : complete &&
+        drift.notEvaluatedItems.length === 0 &&
+        drift.unavailableEvidence.length === 0 ? (
+        <p>
+          No commitment, status regression, or scope drift detected in compared snapshot issues.
+        </p>
+      ) : (
+        <p>
+          No confirmed commitment drift in evaluated issues; partial or unavailable evidence was not
+          evaluated.
+        </p>
+      )}
+      {drift.notEvaluatedItems.length > 0 && (
+        <details className="unevaluated-issues">
+          <summary>
+            Snapshot drift not evaluated: {drift.notEvaluatedItems.length}{' '}
+            {plural(drift.notEvaluatedItems.length, 'item', 'items')}
+          </summary>
+          <ul>
+            {drift.notEvaluatedItems.map((item, index) => (
+              <li key={`drift-not-eval:${index}`}>{item}</li>
+            ))}
+          </ul>
+        </details>
       )}
       {diff.added.length > 0 && (
         <>

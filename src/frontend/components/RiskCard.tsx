@@ -11,7 +11,9 @@ export function RiskCard({
     <li className="risk-card" data-severity={finding.severity}>
       <div className="risk-card-header">
         <h4>{finding.title}</h4>
-        <span className="risk-impact">−{finding.scoreImpact} pts</span>
+        <span className="risk-impact">
+          {finding.scoreImpact > 0 ? `−${finding.scoreImpact} pts` : 'Advisory · 0 pts'}
+        </span>
       </div>
       <p>
         <strong>Severity: {finding.severity}</strong> · Rule: {finding.ruleId}

@@ -704,4 +704,156 @@ describe('Phase 3 multi-rule risk engine and scoring', () => {
         'Teamwork Graph query failed for PAY-122 (graphql-error); 1 additional dependency exceeded the cap; 1 hinted dependency could not be collected.',
     });
   });
+
+  it('integrates Phase 4 decision-drift deductions, suppresses overlapping stale-requirement deductions, and keeps completed-dependency contradiction at 0 extra impact', () => {
+    const at = '2026-12-07T14:00:00.000Z';
+    const doneIssue = makeIssue(
+      '101',
+      'PAY-1',
+      {
+        issuelinks: [
+          {
+            id: '501',
+            type: { id: '10000', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' },
+            inwardIssue: { id: '901', key: 'EXT-9' },
+          },
+        ],
+        updated: '2026-12-07T10:00:00.000Z',
+        description: docWithAc('Verify completed release work alignment and audit logging.'),
+      },
+      {
+        status: 'Done',
+        statusCategory: 'done',
+        updatedAt: '2026-12-07T10:00:00.000Z',
+        collectedAt: at,
+      },
+    );
+    const inProgressIssue = makeIssue(
+      '102',
+      'PAY-2',
+      {
+        issuelinks: [],
+        updated: '2026-12-07T11:00:00.000Z',
+        description: docWithAc('Implement synchronous refund validation against ADR spec.'),
+      },
+      {
+        status: 'In Progress',
+        statusCategory: 'indeterminate',
+        updatedAt: '2026-12-07T11:00:00.000Z',
+        collectedAt: at,
+      },
+    );
+
+    const confluence = toConfluenceSourceResult({
+      state: 'completed',
+      collectedAt: at,
+      totalReferences: 2,
+      fetchedCount: 2,
+      cappedCount: 0,
+      jiraHasMore: false,
+      jiraDescriptionsPartial: false,
+      pageStates: [
+        {
+          state: 'collected',
+          pageId: '229702',
+          url: '/wiki/pages/viewpage.action?pageId=229702',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt: at },
+            { issueId: '102', issueKey: 'PAY-2', issueUrl: '/browse/PAY-2', collectedAt: at },
+          ],
+          collectedAt: at,
+          data: {
+            title: { state: 'available', value: 'ADR-04: Refund Flow' },
+            version: { state: 'available', value: 2 },
+            ownerId: { state: 'available', value: 'owner-1' },
+            modifiedAt: { state: 'available', value: '2026-12-07T12:00:00.000Z' },
+            content: { state: 'available', text: '## Decision\nUpdated spec.', reasons: [] },
+            classification: 'unverified',
+          },
+          labels: { state: 'not-requested' },
+          versions: { state: 'not-requested' },
+        },
+        {
+          state: 'collected',
+          pageId: '229703',
+          url: '/wiki/pages/viewpage.action?pageId=229703',
+          referencedBy: [
+            { issueId: '102', issueKey: 'PAY-2', issueUrl: '/browse/PAY-2', collectedAt: at },
+          ],
+          collectedAt: at,
+          data: {
+            title: { state: 'available', value: 'Legacy Gateway ADR' },
+            version: { state: 'available', value: 1 },
+            ownerId: { state: 'available', value: 'owner-1' },
+            modifiedAt: { state: 'available', value: '2026-12-07T08:00:00.000Z' },
+            content: { state: 'available', text: 'Status: Superseded\nUse v2.', reasons: [] },
+            classification: 'unverified',
+          },
+          labels: { state: 'not-requested' },
+          versions: { state: 'not-requested' },
+        },
+      ],
+    });
+
+    const teamworkGraph = toTeamworkGraphSourceResult({
+      state: 'completed',
+      collectedAt: at,
+      totalTargetsDiscovered: 1,
+      fetchedRequests: 2,
+      cappedCount: 0,
+      jiraHasMore: false,
+      dependencyStates: [
+        {
+          state: 'collected',
+          targetIssueId: '901',
+          targetAri: 'ari:cloud:jira:cloud-12345678:issue/901',
+          targetKey: 'EXT-9',
+          summary: 'External service',
+          title: 'EXT-9: External service',
+          webUrl: '/browse/EXT-9',
+          relationshipBasis: 'BLOCKED_BY',
+          statusName: 'In Progress',
+          statusCategoryKey: 'indeterminate',
+          readiness: 'not-ready',
+          readinessReason: 'missing',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt: at },
+          ],
+          collectedAt: at,
+        },
+      ],
+    });
+
+    const context = assembleReleaseContext(
+      {
+        ...blockerContext,
+        issues: [doneIssue, inProgressIssue],
+        coverage: { ...blockerContext.coverage, firstCollectedAt: at, lastCollectedAt: at },
+      },
+      { confluence, teamworkGraph },
+    );
+    const report = evaluateReleaseRisk(context);
+
+    // 100 - 20 (EXT-9 dependency-not-ready) - 10 (229702 decision-changed-after-work; stale-requirement -5 suppressed!) - 15 (229703 decision-superseded) = 55
+    // done-work-unready-dependency (EXT-9 on Done PAY-1) contributes 0 additional points!
+    expect(report.totalDeductions).toBe(45);
+    expect(report.confidenceScore).toBe(55);
+    expect(report.findings.some((f) => f.id === 'stale-requirement:229702')).toBe(false);
+    expect(report.findings.some((f) => f.id === 'done-work-unready-dependency:901')).toBe(true);
+    expect(report.deductions.map((d) => [d.ruleId, d.amount])).toEqual([
+      ['dependency-not-ready', 20],
+      ['decision-changed-after-work', 10],
+      ['decision-superseded', 15],
+    ]);
+    expect(report.ruleSummaries).toContainEqual({
+      ruleId: 'decision-drift',
+      label: 'Decision drift',
+      evaluatedCount: 3,
+      notEvaluatedCount: 0,
+      findingCount: 3,
+    });
+    expect(report.ruleSummaries).toContainEqual(
+      expect.objectContaining({ ruleId: 'stale-requirement', findingCount: 0 }),
+    );
+  });
 });

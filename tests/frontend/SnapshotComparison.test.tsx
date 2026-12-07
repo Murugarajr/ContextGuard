@@ -396,4 +396,35 @@ describe('snapshot comparison panel', () => {
     expect(legacyPanel.textContent).toContain('does not contain linked-blocker evidence');
     expect(legacyPanel.textContent).not.toContain('No differences');
   });
+
+  it('renders commitment and scope drift findings inside snapshot comparisons', async () => {
+    await openSnapshot();
+    await compareWith(
+      ok({
+        state: 'available',
+        comparison: comparison({
+          changed: [
+            {
+              issue: issue('101', { status: 'In Progress', statusCategory: 'indeterminate' }),
+              changes: [
+                { field: 'statusCategory', before: 'done', after: 'indeterminate' },
+                { field: 'status', before: 'Done', after: 'In Progress' },
+              ],
+            },
+          ],
+          blockers: {
+            newKeys: ['PAY-101'],
+            clearedKeys: [],
+            unchangedKeys: [],
+            leftReleaseKeys: [],
+          },
+        }),
+      }),
+    );
+
+    const panel = await region();
+    expect(panel.textContent).toContain('Commitment and scope drift');
+    expect(panel.textContent).toContain('Completion regression: PAY-101');
+    expect(panel.textContent).toContain('Release blocker added since snapshot: PAY-101');
+  });
 });

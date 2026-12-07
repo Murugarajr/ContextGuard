@@ -161,3 +161,13 @@
 **Reason:** Eliminates the server-side `NullValueInNonNullableField` bubbling without changing `manifest.yml` scopes, preserves fail-closed `not-evaluated` semantics on partial/missing edges, prevents misleading `1-to-N` dependency failure fan-out, and keeps cap accounting exact.
 
 **Consequences:** Ready for patch deployment (`npm run forge:deploy` to `development`, no scope or consent change) and live re-verification of resolved `collected` `−20` / `done` / `limit-reached` flows.
+
+## 2026-12-07 — Phase 4 Increment 1: deterministic read-only decision drift over collected evidence
+
+**Context:** After live-verifying Teamwork Graph `5.1.0`, the next scope-free increment adds deterministic Phase 4 decision-drift foundations strictly over already-collected Jira, Confluence, Teamwork Graph, and Forge KVS snapshot data without external LLM calls, `manifest.yml` changes, or `SnapshotIssue` schema modifications.
+
+**Decision:** Add `src/shared/types/drift.ts`, `src/shared/drift/pageCues.ts`, `src/shared/drift/decisionDrift.ts`, `src/shared/drift/snapshotDrift.ts`, and `DecisionDriftPanel.tsx` / `SnapshotComparison.tsx` callouts covering `decision-superseded` (`high`, `−15`), `decision-changed-after-work` (`medium`, `−10` on explicit decision/spec `v>1` pages modified after `In Progress` work, suppressing overlapping `stale-requirement` `−5` on the same page), `done-work-unready-dependency` (`medium`, `0` additional impact), and `snapshot-commitment-drift` (`0` score impact). Leave `ConfluencePageData.classification` strictly `'unverified'` and `SnapshotIssue` unchanged.
+
+**Reason:** Preserves fail-closed `not-evaluated` behavior whenever evidence is uncollected/partial/truncated, prevents double-deductions across `stale-requirement` and `dependency-not-ready`, and keeps LLM claim extraction clearly separated behind future explicit approval.
+
+**Consequences:** Tested locally via Vitest; requires explicit patch deployment approval to live-verify on `contextguard-dev.atlassian.net`.

@@ -4,6 +4,18 @@ Updated: 2026-12-07. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Phase 4 Increment 1 — Deterministic decision-drift foundations — 2026-12-07 (local; deployed baseline remains 5.1.0)
+
+Implemented the bounded, scope-free deterministic Phase 4 decision-drift foundation locally (zero `manifest.yml`, scope, snapshot-schema, external LLM, or deployment changes):
+
+- **Contracts & cue extraction (`src/shared/types/drift.ts`, `src/shared/drift/pageCues.ts`):** Added `DriftEvaluation`, `DriftReport`, `SnapshotDriftSummary`, `DecisionCueProvenance`, and bounded `extractPageCues` keeping `ConfluencePageData.classification` strictly `'unverified'` and preserving fail-closed truncated/unavailable state handling.
+- **Deterministic rules (`src/shared/drift/decisionDrift.ts`, `src/shared/drift/snapshotDrift.ts`, `src/shared/risk/engine.ts`):**
+  - `decision-superseded` (`high`, `−15`): explicit `Status: Superseded` / `Deprecated` / `Rejected` / `[Superseded]` / `Superseded by` markers in collected Confluence pages referenced by unresolved Jira issues.
+  - `decision-changed-after-work` (`medium`, `−10`): explicit decision/spec pages with `version > 1` modified after referencing `In Progress` issue update timestamps; promotes over `stale-requirement` (`−5`) and suppresses the overlapping stale deduction per page so both deductions are never applied together.
+  - `done-work-unready-dependency` (`medium`, `0` additional pts): highlights `Done` release issues blocked by unready cross-release Teamwork Graph dependencies without double-deducting `dependency-not-ready` (`−20`).
+  - `snapshot-commitment-drift` (`0` score impact): flags `Done` completion regressions, material summary edits on `Done`/`In Progress` issues, and newly introduced label/linked blockers inside snapshot comparisons.
+- **UI & local verification:** Added [DecisionDriftPanel](file:///Users/ohm/Documents/projects/sbox/ContextGuard/src/frontend/components/DecisionDriftPanel.tsx) (mounted in `App.tsx` below `Dependency readiness check`), updated [SnapshotComparison.tsx](file:///Users/ohm/Documents/projects/sbox/ContextGuard/src/frontend/components/SnapshotComparison.tsx), and updated `RiskCard.tsx` advisory display. Tested locally with Vitest; live deployment and verification on `contextguard-dev.atlassian.net` remain pending explicit approval.
+
 ## Teamwork Graph diagnostic & hardening deployed and live-verified (`5.1.0`) — 2026-12-07 (development 5.1.0)
 
 Deployed commit `de64781` (`fix(dependencies,graph): diagnose and harden Teamwork Graph readiness`; `npm run check` passed `44` test files / `691` tests / `275` Vite modules; `npm run forge:lint` `No issues found.`) to `development` as **5.1.0** (`npm run forge:deploy`, minor/patch bump within major version `5`, zero `manifest.yml` changes, zero install upgrade or new consent prompt required). Installation `4fa8fd7c-25c8-4f4a-94b2-57f6bf30f0c3` on `contextguard-dev.atlassian.net` verified `Version 5, Up-to-date` (`Jira (Required), Confluence`).
@@ -1144,6 +1156,7 @@ The existing `jira.collector.ts` is a working release collector. The 2026-11-07 
 
 ## Phase 4 — Decision-drift engine
 
+- [x] Implement deterministic Phase 4 read-only decision-drift foundations (`src/shared/drift/pageCues.ts`, `decisionDrift.ts`, `snapshotDrift.ts`, `DecisionDriftPanel.tsx`, and `SnapshotComparison.tsx` commitment drift callout; `decision-superseded` `−15`, `decision-changed-after-work` `−10` suppressing overlapping `stale-requirement` `−5`, `done-work-unready-dependency` `0`, fail-closed `not-evaluated` handling) locally without new scopes or external LLMs; pending live verification.
 - [ ] Extract LLM claims through a strict validated schema and preserve source metadata.
 - [ ] Compare versions for added, removed, changed, and contradictory claims.
 - [ ] Match implementation through deterministic links, semantic candidates, and LLM verification.

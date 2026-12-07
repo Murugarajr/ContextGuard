@@ -10,6 +10,7 @@ import type {
 } from '../types/risk';
 import { sourceHasData } from '../context/releaseContext';
 import { DEPENDENCY_READINESS_RULE_ID, evaluateDependencyReadiness } from './dependencyReadiness';
+import { DECISION_DRIFT_RULE_ID, evaluateDecisionDrift } from '../drift/decisionDrift';
 import { evaluateMissingAcceptanceCriteria, MISSING_AC_RULE_ID } from './missingAcceptanceCriteria';
 import { evaluateOpenBlockersDetailed } from './openBlockers';
 import { evaluateStaleRequirements, STALE_REQUIREMENT_RULE_ID } from './staleRequirements';
@@ -259,12 +260,21 @@ export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport 
   const criteriaReport = evaluateMissingAcceptanceCriteria(context.issues);
   const staleReport = evaluateStaleRequirements(context);
   const dependencyReport = evaluateDependencyReadiness(context);
+  const driftReport = evaluateDecisionDrift(context);
+
+  const suppressedStaleFindingIds = new Set(
+    driftReport.suppressedStalePageIds.map((pageId) => `${STALE_REQUIREMENT_RULE_ID}:${pageId}`),
+  );
+  const activeStaleFindings = staleReport.findings.filter(
+    (finding) => !suppressedStaleFindingIds.has(finding.id),
+  );
 
   const rawFindings: RiskFinding[] = [
     ...blockerReport.findings.map(blockerToRiskFinding),
     ...criteriaReport.findings,
-    ...staleReport.findings,
+    ...activeStaleFindings,
     ...dependencyReport.findings,
+    ...driftReport.findings,
   ];
   const findings = [...new Map(rawFindings.map((finding) => [finding.id, finding])).values()];
 
@@ -318,6 +328,19 @@ export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport 
       });
     }
   }
+  for (const evaluation of driftReport.evaluations) {
+    if (evaluation.outcome === 'not-evaluated') {
+      notEvaluatedItems.push({
+        ruleId: DECISION_DRIFT_RULE_ID,
+        scope: evaluation.targetLabel
+          ? `${evaluation.targetLabel} (${evaluation.targetId})`
+          : evaluation.ruleId === 'done-work-unready-dependency'
+            ? `Dependency ${evaluation.targetId}`
+            : `Confluence page ${evaluation.targetId}`,
+        reason: evaluation.reason,
+      });
+    }
+  }
   if (
     teamworkGraphCollected ||
     context.sources.teamworkGraph.state === 'denied' ||
@@ -364,7 +387,7 @@ export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport 
       label: 'Stale requirement pages',
       evaluatedCount: staleReport.evaluatedCount,
       notEvaluatedCount: staleReport.notEvaluatedCount,
-      findingCount: staleReport.findings.length,
+      findingCount: activeStaleFindings.length,
     },
     {
       ruleId: DEPENDENCY_READINESS_RULE_ID,
@@ -372,6 +395,13 @@ export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport 
       evaluatedCount: dependencyReport.evaluatedCount,
       notEvaluatedCount: dependencyReport.notEvaluatedCount,
       findingCount: dependencyReport.findings.length,
+    },
+    {
+      ruleId: DECISION_DRIFT_RULE_ID,
+      label: 'Decision drift',
+      evaluatedCount: driftReport.evaluatedCount,
+      notEvaluatedCount: driftReport.notEvaluatedCount,
+      findingCount: driftReport.findings.length,
     },
   ];
 

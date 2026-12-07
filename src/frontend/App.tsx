@@ -13,6 +13,7 @@ import { useReleaseContext } from './hooks/useReleaseContext';
 import { useReleaseConfluence } from './hooks/useReleaseConfluence';
 import { useReleaseDependencies } from './hooks/useReleaseDependencies';
 import { ContextMap } from './components/ContextMap';
+import { DecisionDriftPanel } from './components/DecisionDriftPanel';
 import { assembleReleaseContext } from '../shared/context/releaseContext';
 import { evaluateReleaseRisk } from '../shared/risk/engine';
 import { DEPENDENCY_READINESS_RULE_ID } from '../shared/risk/dependencyReadiness';
@@ -415,6 +416,13 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
                 </details>
               )}
             </section>
+          )}
+          {riskReport && (
+            <DecisionDriftPanel
+              report={riskReport}
+              context={releaseContext!}
+              openEvidence={openIssue}
+            />
           )}
           <ContextMap context={releaseContext!} openLink={openIssue} />
           {visibleData.issues.length === 0 ? (
