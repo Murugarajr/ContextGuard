@@ -57,7 +57,11 @@ describe('ConfidenceHeader', () => {
     expect(
       screen.getByText(/Base 100 − 105 total deductions = 0 \(clamped to 0–100\)/),
     ).toBeTruthy();
-    expect(screen.getByText(/Partial assessment:/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Partial assessment: derived only from the collected context. Some sources remain unavailable and some items could not be evaluated.',
+      ),
+    ).toBeTruthy();
 
     const deductions = screen.getByLabelText('Itemised deductions');
     expect(
@@ -98,7 +102,8 @@ describe('ConfidenceHeader', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Release confidence: 100 / 100' })).toBeTruthy();
-    expect(screen.getByText('No deductions from evaluated Jira rules.')).toBeTruthy();
+    expect(screen.queryByText(/Partial assessment:/)).toBeNull();
+    expect(screen.getByText('No deductions from evaluated risk rules.')).toBeTruthy();
     expect(screen.getByText('All configured context sources were available.')).toBeTruthy();
     expect(
       screen.getByText('All active risk rules had complete evidence for the collected context.'),
@@ -156,7 +161,12 @@ describe('ConfidenceHeader', () => {
       />,
     );
 
-    expect(screen.getByText(/Partial assessment:/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Partial assessment: derived only from the collected context. Some sources remain unavailable.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/derived only from retrieved visible Jira issues/)).toBeNull();
     const unavailable = screen.getByLabelText('Unavailable evidence');
     expect(within(unavailable).getByText('Confluence')).toBeTruthy();
     expect(within(unavailable).getByText('Bitbucket')).toBeTruthy();
@@ -176,8 +186,9 @@ describe('ConfidenceHeader', () => {
       <ConfidenceHeader
         report={{
           ...sampleReport,
-          confidenceScore: 65,
-          totalDeductions: 35,
+          deductions: [],
+          confidenceScore: 100,
+          totalDeductions: 0,
           clamped: false,
           ruleSummaries: [
             {
@@ -185,7 +196,7 @@ describe('ConfidenceHeader', () => {
               label: 'Open release blockers (label)',
               evaluatedCount: 2,
               notEvaluatedCount: 0,
-              findingCount: 1,
+              findingCount: 0,
             },
             {
               ruleId: 'stale-requirement',
@@ -215,6 +226,12 @@ describe('ConfidenceHeader', () => {
       />,
     );
 
+    expect(
+      screen.getByText(
+        'Partial assessment: derived only from the collected context. Some sources remain unavailable.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('No deductions from evaluated risk rules.')).toBeTruthy();
     const unavailable = screen.getByLabelText('Unavailable evidence');
     expect(within(unavailable).queryByText('Confluence')).toBeNull();
     expect(within(unavailable).getByText('Bitbucket')).toBeTruthy();
@@ -255,5 +272,36 @@ describe('ConfidenceHeader', () => {
     expect(
       within(notEvaluated).getByText(/Referenced Confluence page has not been collected yet/),
     ).toBeTruthy();
+  });
+
+  it('keeps partial-assessment wording accurate when only not-evaluated items remain', () => {
+    render(
+      <ConfidenceHeader
+        report={{
+          ...sampleReport,
+          confidenceScore: 100,
+          totalDeductions: 0,
+          clamped: false,
+          deductions: [],
+          unavailableSources: [],
+          notEvaluatedItems: [
+            {
+              ruleId: 'unresolved-linked-blocker',
+              scope: 'PAY-1 -> EXT-9',
+              reason: 'Linked blocker EXT-9 is outside the collected release context.',
+            },
+          ],
+          isPartialAssessment: true,
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        'Partial assessment: derived only from the collected context. Some items could not be evaluated.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('No deductions from evaluated risk rules.')).toBeTruthy();
+    expect(screen.getByText('All configured context sources were available.')).toBeTruthy();
   });
 });

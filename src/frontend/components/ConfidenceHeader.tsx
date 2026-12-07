@@ -1,5 +1,21 @@
 import type { ReleaseRiskReport } from '../../shared/types/risk';
 
+/** Builds a partial-assessment summary matching whichever source or item gaps are present. */
+function partialAssessmentMessage(report: ReleaseRiskReport): string {
+  const hasUnavailable = report.unavailableSources.length > 0;
+  const hasNotEvaluated = report.notEvaluatedItems.length > 0;
+  if (hasUnavailable && hasNotEvaluated) {
+    return 'Partial assessment: derived only from the collected context. Some sources remain unavailable and some items could not be evaluated.';
+  }
+  if (hasUnavailable) {
+    return 'Partial assessment: derived only from the collected context. Some sources remain unavailable.';
+  }
+  if (hasNotEvaluated) {
+    return 'Partial assessment: derived only from the collected context. Some items could not be evaluated.';
+  }
+  return 'Partial assessment: derived only from the collected context. Unavailable sources or not-evaluated items limit this figure.';
+}
+
 export function ConfidenceHeader({ report }: { report: ReleaseRiskReport }) {
   return (
     <section className="confidence-header" aria-label="Release confidence">
@@ -24,10 +40,7 @@ export function ConfidenceHeader({ report }: { report: ReleaseRiskReport }) {
           </p>
         </div>
         {report.isPartialAssessment && (
-          <p className="scope-note">
-            Partial assessment: derived only from retrieved visible Jira issues. Unavailable sources
-            and not-evaluated items limit this figure.
-          </p>
+          <p className="scope-note">{partialAssessmentMessage(report)}</p>
         )}
       </div>
 
@@ -46,7 +59,7 @@ export function ConfidenceHeader({ report }: { report: ReleaseRiskReport }) {
               ))}
             </ul>
           ) : (
-            <p className="muted">No deductions from evaluated Jira rules.</p>
+            <p className="muted">No deductions from evaluated risk rules.</p>
           )}
         </div>
 

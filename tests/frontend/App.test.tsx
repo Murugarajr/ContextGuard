@@ -961,7 +961,7 @@ describe('project page', () => {
     expect(
       screen.queryByRole('heading', { name: 'Missing acceptance criteria: PAY-1' }),
     ).toBeNull();
-    expect(screen.getByText('No deductions from evaluated Jira rules.')).toBeTruthy();
+    expect(screen.getByText('No deductions from evaluated risk rules.')).toBeTruthy();
   });
 
   it('collects referenced Confluence pages on click, renders stale-requirement findings, and clears on refresh', async () => {
