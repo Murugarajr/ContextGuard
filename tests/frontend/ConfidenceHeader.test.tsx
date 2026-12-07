@@ -81,7 +81,7 @@ describe('ConfidenceHeader', () => {
     ).toBeTruthy();
   });
 
-  it('shows empty states cleanly when no deductions or unevaluated items exist', () => {
+  it('shows empty states cleanly when no deductions, unavailable sources, or unevaluated items exist', () => {
     render(
       <ConfidenceHeader
         report={{
@@ -101,7 +101,159 @@ describe('ConfidenceHeader', () => {
     expect(screen.getByText('No deductions from evaluated Jira rules.')).toBeTruthy();
     expect(screen.getByText('All configured context sources were available.')).toBeTruthy();
     expect(
-      screen.getByText('All active Jira rules had complete evidence for retrieved issues.'),
+      screen.getByText('All active risk rules had complete evidence for the collected context.'),
+    ).toBeTruthy();
+  });
+
+  it('keeps the not-evaluated empty state accurate for Jira-only context with unavailable sources', () => {
+    render(
+      <ConfidenceHeader
+        report={{
+          ...sampleReport,
+          confidenceScore: 70,
+          totalDeductions: 30,
+          clamped: false,
+          ruleSummaries: [
+            {
+              ruleId: 'unresolved-release-blocker',
+              label: 'Open release blockers (label)',
+              evaluatedCount: 2,
+              notEvaluatedCount: 0,
+              findingCount: 1,
+            },
+            {
+              ruleId: 'stale-requirement',
+              label: 'Stale requirement pages',
+              evaluatedCount: 0,
+              notEvaluatedCount: 0,
+              findingCount: 0,
+            },
+          ],
+          notEvaluatedItems: [],
+          unavailableSources: [
+            {
+              source: 'confluence',
+              label: 'Confluence',
+              state: 'unavailable',
+              message:
+                'Confluence pages and requirement/decision history are not collected in the release-wide risk check.',
+            },
+            {
+              source: 'bitbucket',
+              label: 'Bitbucket',
+              state: 'unavailable',
+              message: 'Bitbucket pull requests are not connected.',
+            },
+            {
+              source: 'teamworkGraph',
+              label: 'Teamwork Graph',
+              state: 'unavailable',
+              message: 'Teamwork Graph is not approved.',
+            },
+          ],
+          isPartialAssessment: true,
+        }}
+      />,
+    );
+
+    expect(screen.getByText(/Partial assessment:/)).toBeTruthy();
+    const unavailable = screen.getByLabelText('Unavailable evidence');
+    expect(within(unavailable).getByText('Confluence')).toBeTruthy();
+    expect(within(unavailable).getByText('Bitbucket')).toBeTruthy();
+    expect(within(unavailable).getByText('Teamwork Graph')).toBeTruthy();
+
+    const notEvaluated = screen.getByLabelText('Not-evaluated items');
+    expect(
+      within(notEvaluated).getByText(
+        'All active risk rules had complete evidence for the collected context.',
+      ),
+    ).toBeTruthy();
+    expect(within(notEvaluated).queryByText(/All active Jira rules/)).toBeNull();
+  });
+
+  it('keeps the not-evaluated empty state accurate when Jira and Confluence are collected while other sources stay unavailable', () => {
+    render(
+      <ConfidenceHeader
+        report={{
+          ...sampleReport,
+          confidenceScore: 65,
+          totalDeductions: 35,
+          clamped: false,
+          ruleSummaries: [
+            {
+              ruleId: 'unresolved-release-blocker',
+              label: 'Open release blockers (label)',
+              evaluatedCount: 2,
+              notEvaluatedCount: 0,
+              findingCount: 1,
+            },
+            {
+              ruleId: 'stale-requirement',
+              label: 'Stale requirement pages',
+              evaluatedCount: 1,
+              notEvaluatedCount: 0,
+              findingCount: 0,
+            },
+          ],
+          notEvaluatedItems: [],
+          unavailableSources: [
+            {
+              source: 'bitbucket',
+              label: 'Bitbucket',
+              state: 'unavailable',
+              message: 'Bitbucket pull requests are not connected.',
+            },
+            {
+              source: 'teamworkGraph',
+              label: 'Teamwork Graph',
+              state: 'unavailable',
+              message: 'Teamwork Graph is not approved.',
+            },
+          ],
+          isPartialAssessment: true,
+        }}
+      />,
+    );
+
+    const unavailable = screen.getByLabelText('Unavailable evidence');
+    expect(within(unavailable).queryByText('Confluence')).toBeNull();
+    expect(within(unavailable).getByText('Bitbucket')).toBeTruthy();
+    expect(within(unavailable).getByText('Teamwork Graph')).toBeTruthy();
+
+    const notEvaluated = screen.getByLabelText('Not-evaluated items');
+    expect(
+      within(notEvaluated).getByText(
+        'All active risk rules had complete evidence for the collected context.',
+      ),
+    ).toBeTruthy();
+    expect(within(notEvaluated).queryByText(/All active Jira rules/)).toBeNull();
+  });
+
+  it('renders the disclosure instead of the complete-evidence empty state when items remain not evaluated', async () => {
+    render(
+      <ConfidenceHeader
+        report={{
+          ...sampleReport,
+          notEvaluatedItems: [
+            {
+              ruleId: 'stale-requirement',
+              scope: 'Confluence page 229702',
+              reason: 'Referenced Confluence page has not been collected yet.',
+            },
+          ],
+        }}
+      />,
+    );
+
+    const notEvaluated = screen.getByLabelText('Not-evaluated items');
+    expect(
+      within(notEvaluated).queryByText(
+        'All active risk rules had complete evidence for the collected context.',
+      ),
+    ).toBeNull();
+    await userEvent.click(within(notEvaluated).getByText(/1 item could not be evaluated/));
+    expect(
+      within(notEvaluated).getByText(/Referenced Confluence page has not been collected yet/),
     ).toBeTruthy();
   });
 });

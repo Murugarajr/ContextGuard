@@ -84,7 +84,9 @@ export function ConfidenceHeader({ report }: { report: ReleaseRiskReport }) {
             </ul>
           </details>
         ) : (
-          <p className="muted">All active Jira rules had complete evidence for retrieved issues.</p>
+          <p className="muted">
+            All active risk rules had complete evidence for the collected context.
+          </p>
         )}
       </div>
     </section>
