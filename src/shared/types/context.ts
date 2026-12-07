@@ -70,6 +70,7 @@ export type ConfluenceContext = {
   decisions: DecisionRecord[];
   requirements: RequirementPage[];
   pageStates?: AggregatedConfluencePageState[];
+  fetchedCount?: number;
   cappedCount?: number;
   jiraHasMore?: boolean;
   jiraDescriptionsPartial?: boolean;

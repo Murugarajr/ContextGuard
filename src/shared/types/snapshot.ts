@@ -56,6 +56,33 @@ export type SnapshotListResult =
     }
   | { state: SnapshotStorageFailure };
 
+/** Saved issues the viewer can still see plus compact linked-blocker evidence. */
+export type SnapshotLinkedBlocker = {
+  /** Deterministic pair identity `${issueId}:${blockerIssueId}`. */
+  id: string;
+  issueId: string;
+  issueKey: string;
+  blockerIssueId: string;
+  blockerIssueKey: string;
+  blockerStatus: string;
+  relationship: string;
+};
+
+export type SnapshotLinkedBlockerNotEvaluated = {
+  issueId: string;
+  issueKey: string;
+  targetIssueId?: string;
+  targetIssueKey?: string;
+  scope: string;
+  reason: string;
+};
+
+export type SnapshotLinkedBlockerState = {
+  linkEvidence: 'available' | 'partial' | 'unavailable';
+  findings: SnapshotLinkedBlocker[];
+  notEvaluated: SnapshotLinkedBlockerNotEvaluated[];
+};
+
 export type SnapshotView = {
   snapshotId: string;
   release: ReleaseOption;
@@ -66,6 +93,8 @@ export type SnapshotView = {
   issues: SnapshotIssue[];
   /** Saved issues withheld because the viewer can no longer see them. No content is returned. */
   hiddenCount: number;
+  /** Compact linked-blocker evidence filtered by viewer visibility; absent on legacy snapshots. */
+  linkedBlockers?: SnapshotLinkedBlockerState;
 };
 
 export type SnapshotViewResult =
@@ -90,7 +119,7 @@ export type FieldChange = { field: ComparedField; before: string; after: string 
 
 export type ChangedIssue = { issue: SnapshotIssue; changes: FieldChange[] };
 
-/** Blocker findings by issue key, using the existing rule on both sides. */
+/** Blocker findings by issue key, using the label-based rule on both sides. */
 export type BlockerDelta = {
   /** Blocker now, not in the snapshot (including issues added since). */
   newKeys: string[];
@@ -99,6 +128,27 @@ export type BlockerDelta = {
   unchangedKeys: string[];
   /** Blocker in the snapshot whose issue has left the release. Empty when coverage is partial. */
   leftReleaseKeys: string[];
+};
+
+export type LinkedBlockerEntry = {
+  pairId: string;
+  issueKey: string;
+  blockerIssueKey: string;
+  label: string;
+};
+
+export type LinkedBlockerDelta = {
+  /** Confirmed linked blockers on the after side that were not confirmed on the before side. */
+  added: LinkedBlockerEntry[];
+  /** Confirmed on the before side whose blocked issue stayed in the release, no longer confirmed. */
+  cleared: LinkedBlockerEntry[];
+  unchanged: LinkedBlockerEntry[];
+  /** Confirmed on the before side whose blocked issue left the release. Empty when suppressed. */
+  leftRelease: LinkedBlockerEntry[];
+  /** Linked blockers on either side that could not be evaluated due to external/partial evidence. */
+  notEvaluated: SnapshotLinkedBlockerNotEvaluated[];
+  /** Explicit unavailable-evidence disclosures (for example, legacy snapshot or missing link fields). */
+  unavailableEvidence: string[];
 };
 
 /** The difference between a "before" and an "after" issue list, matched by issue ID. */
@@ -116,6 +166,7 @@ export type SnapshotDiff = {
   /** Saved issues the viewer can no longer see. Counted, never shown. */
   hiddenCount: number;
   blockers: BlockerDelta;
+  linkedBlockers?: LinkedBlockerDelta;
 };
 
 /** Computed on request and never stored. The current side is collected as the invoking user. */

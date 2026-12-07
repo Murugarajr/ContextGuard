@@ -1,9 +1,11 @@
+import { buildLinkedBlockerState } from '../../shared/snapshot/compareSnapshot';
 import type { ContextField, JiraResolution } from '../../shared/types/release';
 import type { ReleaseIssue, ReleaseOption, ReleaseSelection } from '../../shared/types/release';
 import {
   SNAPSHOT_LIMITS,
   type SnapshotCoverage,
   type SnapshotIssue,
+  type SnapshotLinkedBlockerState,
   type SnapshotSummary,
   type StorageExpiry,
 } from '../../shared/types/snapshot';
@@ -42,6 +44,8 @@ export type StoredSnapshot = {
   expiresAt: string;
   coverage: SnapshotCoverage;
   issues: SnapshotIssue[];
+  /** Compact linked-blocker evidence captured at save time; absent on legacy snapshots. */
+  linkedBlockers?: SnapshotLinkedBlockerState;
 };
 
 export const isSnapshotId = (value: unknown): value is string =>
@@ -142,7 +146,8 @@ export function buildSnapshot(input: {
   };
 }): StoredSnapshot {
   const { collection } = input;
-  const issues = collection.issues.slice(0, MAX_SNAPSHOT_ISSUES).map(snapshotIssue);
+  const boundedIssues = collection.issues.slice(0, MAX_SNAPSHOT_ISSUES);
+  const issues = boundedIssues.map(snapshotIssue);
   return {
     schemaVersion: SNAPSHOT_SCHEMA_VERSION,
     snapshotId: input.snapshotId,
@@ -164,6 +169,7 @@ export function buildSnapshot(input: {
       lastCollectedAt: collection.lastCollectedAt,
     },
     issues,
+    linkedBlockers: buildLinkedBlockerState(boundedIssues),
   };
 }
 
@@ -287,6 +293,65 @@ function validIssue(value: unknown): boolean {
   );
 }
 
+function validLinkedBlockerFinding(value: unknown): boolean {
+  return (
+    exactKeys(value, [
+      'id',
+      'issueId',
+      'issueKey',
+      'blockerIssueId',
+      'blockerIssueKey',
+      'blockerStatus',
+      'relationship',
+    ]) &&
+    text(value.id, 64) &&
+    text(value.issueId, 20) &&
+    NUMERIC_ID.test(value.issueId) &&
+    text(value.issueKey, 255) &&
+    value.issueKey.length > 0 &&
+    text(value.blockerIssueId, 20) &&
+    NUMERIC_ID.test(value.blockerIssueId) &&
+    text(value.blockerIssueKey, 255) &&
+    value.blockerIssueKey.length > 0 &&
+    text(value.blockerStatus, 255) &&
+    text(value.relationship, 100)
+  );
+}
+
+function validLinkedBlockerNotEvaluated(value: unknown): boolean {
+  return (
+    exactKeys(
+      value,
+      ['issueId', 'issueKey', 'scope', 'reason'],
+      ['targetIssueId', 'targetIssueKey'],
+    ) &&
+    text(value.issueId, 20) &&
+    NUMERIC_ID.test(value.issueId) &&
+    text(value.issueKey, 255) &&
+    value.issueKey.length > 0 &&
+    (value.targetIssueId === undefined ||
+      (text(value.targetIssueId, 20) && NUMERIC_ID.test(value.targetIssueId))) &&
+    (value.targetIssueKey === undefined || text(value.targetIssueKey, 255)) &&
+    text(value.scope, 255) &&
+    text(value.reason, 500)
+  );
+}
+
+function validLinkedBlockers(value: unknown): boolean {
+  return (
+    exactKeys(value, ['linkEvidence', 'findings', 'notEvaluated']) &&
+    (value.linkEvidence === 'available' ||
+      value.linkEvidence === 'partial' ||
+      value.linkEvidence === 'unavailable') &&
+    Array.isArray(value.findings) &&
+    value.findings.length <= MAX_SNAPSHOT_ISSUES * 20 &&
+    value.findings.every(validLinkedBlockerFinding) &&
+    Array.isArray(value.notEvaluated) &&
+    value.notEvaluated.length <= MAX_SNAPSHOT_ISSUES * 20 &&
+    value.notEvaluated.every(validLinkedBlockerNotEvaluated)
+  );
+}
+
 export function parseStoredSnapshot(
   value: unknown,
   expected: { projectId: string; selection: ReleaseSelection; snapshotId: string },
@@ -295,16 +360,20 @@ export function parseStoredSnapshot(
     return { ok: false, reason: 'unsupported-schema' };
   const damaged = { ok: false, reason: 'damaged' } as const;
   if (
-    !exactKeys(value, [
-      'schemaVersion',
-      'snapshotId',
-      'projectId',
-      'release',
-      'savedAt',
-      'expiresAt',
-      'coverage',
-      'issues',
-    ])
+    !exactKeys(
+      value,
+      [
+        'schemaVersion',
+        'snapshotId',
+        'projectId',
+        'release',
+        'savedAt',
+        'expiresAt',
+        'coverage',
+        'issues',
+      ],
+      ['linkedBlockers'],
+    )
   )
     return damaged;
   const { release, coverage, issues } = value;
@@ -323,6 +392,7 @@ export function parseStoredSnapshot(
     issues.length > MAX_SNAPSHOT_ISSUES ||
     !issues.every(validIssue) ||
     new Set(issues.map((issue: Plain) => issue.id)).size !== issues.length ||
+    (value.linkedBlockers !== undefined && !validLinkedBlockers(value.linkedBlockers)) ||
     !exactKeys(coverage, [
       'pagesRetrieved',
       'issuesSaved',

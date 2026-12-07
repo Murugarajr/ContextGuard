@@ -324,4 +324,36 @@ describe('snapshot-to-snapshot comparison panel', () => {
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('shows linked-blocker differences between two saved snapshots cleanly', async () => {
+    renderPanel();
+    await openFirst('a', 'c');
+    await pick(
+      'c',
+      ok({
+        state: 'available',
+        comparison: pair({
+          linkedBlockers: {
+            added: [],
+            cleared: [
+              {
+                pairId: '113:114',
+                issueKey: 'PAY-113',
+                blockerIssueKey: 'PAY-114',
+                label: 'PAY-114 blocks PAY-113',
+              },
+            ],
+            unchanged: [],
+            leftRelease: [],
+            notEvaluated: [],
+            unavailableEvidence: [],
+          },
+        }),
+      }),
+    );
+    const panel = await region();
+    expect(panel.textContent).toContain('Linked blocker check change');
+    expect(panel.textContent).toContain('No longer linked blockers: PAY-114 blocks PAY-113');
+    expect(panel.textContent).not.toContain('No differences');
+  });
 });

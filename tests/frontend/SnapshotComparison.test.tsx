@@ -313,4 +313,87 @@ describe('snapshot comparison panel', () => {
     expect(screen.queryByRole('region', { name: 'Snapshot comparison' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Compare with current' })).toBeNull();
   });
+
+  it('renders linked-blocker changes, not-evaluated items, and unavailable disclosures without false no-differences', async () => {
+    await openSnapshot();
+    await compareWith(
+      ok({
+        state: 'available',
+        comparison: comparison({
+          unchangedCount: 2,
+          linkedBlockers: {
+            added: [
+              {
+                pairId: '115:116',
+                issueKey: 'PAY-115',
+                blockerIssueKey: 'PAY-116',
+                label: 'PAY-116 blocks PAY-115',
+              },
+            ],
+            cleared: [
+              {
+                pairId: '113:114',
+                issueKey: 'PAY-113',
+                blockerIssueKey: 'PAY-114',
+                label: 'PAY-114 blocks PAY-113',
+              },
+            ],
+            unchanged: [
+              {
+                pairId: '101:102',
+                issueKey: 'PAY-101',
+                blockerIssueKey: 'PAY-102',
+                label: 'PAY-102 blocks PAY-101',
+              },
+            ],
+            leftRelease: [],
+            notEvaluated: [
+              {
+                issueId: '113',
+                issueKey: 'PAY-113',
+                targetIssueId: '117',
+                targetIssueKey: 'PAY-117',
+                scope: 'PAY-113 -> PAY-117',
+                reason: 'Linked blocker PAY-117 is outside the collected release context.',
+              },
+            ],
+            unavailableEvidence: [],
+          },
+        }),
+      }),
+    );
+    const panel = await region();
+    const text = panel.textContent ?? '';
+    expect(text).toContain('Linked blocker check change');
+    expect(text).toContain('New linked blockers: PAY-116 blocks PAY-115');
+    expect(text).toContain('No longer linked blockers: PAY-114 blocks PAY-113');
+    expect(text).toContain('Still linked blockers: PAY-102 blocks PAY-101');
+    expect(text).not.toContain('No differences');
+    await userEvent.click(within(panel).getByText('Not-evaluated linked blockers: 1 item'));
+    expect(panel.textContent).toContain(
+      'PAY-113 -> PAY-117: Linked blocker PAY-117 is outside the collected release context.',
+    );
+
+    // Unavailable saved linked-blocker evidence also prevents false "no differences".
+    await compareWith(
+      ok({
+        state: 'available',
+        comparison: comparison({
+          linkedBlockers: {
+            added: [],
+            cleared: [],
+            unchanged: [],
+            leftRelease: [],
+            notEvaluated: [],
+            unavailableEvidence: [
+              'Saved snapshot does not contain linked-blocker evidence; linked-blocker changes cannot be confirmed against it.',
+            ],
+          },
+        }),
+      }),
+    );
+    const legacyPanel = await region();
+    expect(legacyPanel.textContent).toContain('does not contain linked-blocker evidence');
+    expect(legacyPanel.textContent).not.toContain('No differences');
+  });
 });

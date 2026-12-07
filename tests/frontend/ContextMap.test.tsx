@@ -126,6 +126,9 @@ describe('grouped release context map', () => {
     );
     await userEvent.click(screen.getByText('Release context map'));
     const group = screen.getByRole('region', { name: 'Confluence context group' });
+    expect(within(group).getByText('Collected pages')).toBeTruthy();
+    expect(within(group).getByText('Attempted but unavailable or failed')).toBeTruthy();
+    expect(within(group).getByText('Not collected due to cap')).toBeTruthy();
     await userEvent.click(within(group).getByRole('button', { name: 'Refund Decision' }));
     expect(openLink).toHaveBeenCalledWith(
       '/wiki/pages/viewpage.action?pageId=229702',
@@ -137,5 +140,66 @@ describe('grouped release context map', () => {
     expect(
       within(group).getByText(/Page 229704: Not collected \(per-release page cap reached\)/),
     ).toBeTruthy();
+  });
+
+  it('distinguishes pages not requested after an early stop separately from failed and capped pages', async () => {
+    const collectedAt = '2026-12-07T10:00:00.000Z';
+    const confluence = toConfluenceSourceResult({
+      state: 'completed',
+      collectedAt,
+      totalReferences: 3,
+      fetchedCount: 2,
+      cappedCount: 0,
+      jiraHasMore: false,
+      jiraDescriptionsPartial: false,
+      pageStates: [
+        {
+          state: 'collected',
+          pageId: '229701',
+          url: '/wiki/pages/viewpage.action?pageId=229701',
+          referencedBy: [],
+          collectedAt,
+          data: {
+            title: { state: 'available', value: 'Spec 1' },
+            version: { state: 'available', value: 1 },
+            ownerId: { state: 'available', value: 'owner-1' },
+            modifiedAt: { state: 'available', value: '2026-12-06T10:00:00.000Z' },
+            content: { state: 'available', text: 'Spec details', reasons: [] },
+            classification: 'unverified',
+          },
+          labels: { state: 'not-requested' },
+          versions: { state: 'not-requested' },
+        },
+        {
+          state: 'unavailable',
+          pageId: '999999999',
+          url: '/wiki/pages/viewpage.action?pageId=999999999',
+          referencedBy: [],
+          reason: 'rate-limited',
+          attemptedAt: collectedAt,
+        },
+        {
+          state: 'not-collected',
+          pageId: '229702',
+          url: '/wiki/pages/viewpage.action?pageId=229702',
+          referencedBy: [],
+          reason: 'rate-limited',
+        },
+      ],
+    });
+
+    render(
+      <ContextMap
+        context={assembleReleaseContext(blockerContext, { confluence })}
+        openLink={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByText('Release context map'));
+    const group = screen.getByRole('region', { name: 'Confluence context group' });
+    expect(within(group).getByText('Collected pages')).toBeTruthy();
+    expect(within(group).getByText('Attempted but unavailable or failed')).toBeTruthy();
+    expect(within(group).getByText('Pages not requested')).toBeTruthy();
+    expect(within(group).queryByText('Not collected due to cap')).toBeNull();
+    expect(within(group).getByText(/Page 229702: Not collected \(rate-limited\)/)).toBeTruthy();
   });
 });

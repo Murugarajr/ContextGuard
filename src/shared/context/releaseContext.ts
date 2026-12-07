@@ -107,6 +107,7 @@ export function toConfluenceSourceResult(
       decisions: [],
       requirements: [],
       pageStates: result.pageStates,
+      fetchedCount: result.fetchedCount,
       cappedCount: result.cappedCount,
       jiraHasMore: result.jiraHasMore,
       jiraDescriptionsPartial: result.jiraDescriptionsPartial,

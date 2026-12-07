@@ -1,5 +1,6 @@
 import type {
   ComparedField,
+  LinkedBlockerEntry,
   SnapshotCompareResult,
   SnapshotComparison,
   SnapshotDiff,
@@ -25,6 +26,14 @@ function keyList(label: string, keys: string[]) {
   ) : null;
 }
 
+function linkedList(label: string, items: LinkedBlockerEntry[]) {
+  return items.length > 0 ? (
+    <li>
+      {label}: {items.map((item) => item.label).join(', ')}
+    </li>
+  ) : null;
+}
+
 type DiffText = {
   noDifferences: string;
   addedHeading: string;
@@ -44,8 +53,14 @@ function DiffBody({
   complete: boolean;
   text: DiffText;
 }) {
-  const { blockers } = diff;
-  const differences = diff.added.length + diff.removed.length + diff.changed.length;
+  const { blockers, linkedBlockers } = diff;
+  const linkedChanges = linkedBlockers
+    ? linkedBlockers.added.length +
+      linkedBlockers.cleared.length +
+      linkedBlockers.leftRelease.length
+    : 0;
+  const linkedUnavailable = linkedBlockers?.unavailableEvidence.length ?? 0;
+  const differences = diff.added.length + diff.removed.length + diff.changed.length + linkedChanges;
   const blockerChanges =
     blockers.newKeys.length + blockers.clearedKeys.length + blockers.leftReleaseKeys.length;
   return (
@@ -60,7 +75,7 @@ function DiffBody({
         {diff.added.length} added · {diff.removed.length} no longer in this release ·{' '}
         {diff.changed.length} changed · {diff.unchangedCount} unchanged
       </p>
-      {differences === 0 && complete && <p>{text.noDifferences}</p>}
+      {differences === 0 && complete && linkedUnavailable === 0 && <p>{text.noDifferences}</p>}
       <h4>Blocker check change</h4>
       {blockerChanges === 0 && blockers.unchangedKeys.length === 0 ? (
         <p>No matching blockers on either side.</p>
@@ -71,6 +86,43 @@ function DiffBody({
           {keyList('Blockers that left the release', blockers.leftReleaseKeys)}
           {keyList('Still blockers', blockers.unchangedKeys)}
         </ul>
+      )}
+      {linkedBlockers && (
+        <>
+          <h4>Linked blocker check change</h4>
+          {linkedBlockers.unavailableEvidence.map((note, index) => (
+            <p className="scope-note" key={`linked-unavailable-${index}`}>
+              {note}
+            </p>
+          ))}
+          {linkedChanges > 0 || linkedBlockers.unchanged.length > 0 ? (
+            <ul className="finding-list">
+              {linkedList('New linked blockers', linkedBlockers.added)}
+              {linkedList('No longer linked blockers', linkedBlockers.cleared)}
+              {linkedList('Linked blockers that left the release', linkedBlockers.leftRelease)}
+              {linkedList('Still linked blockers', linkedBlockers.unchanged)}
+            </ul>
+          ) : (
+            linkedBlockers.unavailableEvidence.length === 0 && (
+              <p>No matching linked blockers on either side.</p>
+            )
+          )}
+          {linkedBlockers.notEvaluated.length > 0 && (
+            <details className="unevaluated-issues">
+              <summary>
+                Not-evaluated linked blockers: {linkedBlockers.notEvaluated.length}{' '}
+                {plural(linkedBlockers.notEvaluated.length, 'item', 'items')}
+              </summary>
+              <ul>
+                {linkedBlockers.notEvaluated.map((item, index) => (
+                  <li key={`${item.scope}:${index}`}>
+                    {item.scope}: {item.reason}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
       )}
       {diff.added.length > 0 && (
         <>

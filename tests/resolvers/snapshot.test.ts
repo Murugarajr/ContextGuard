@@ -734,4 +734,58 @@ describe('snapshot failure states', () => {
     });
     expect(log).not.toHaveBeenCalled();
   });
+
+  it('parses legacy schema v1 snapshots without linkedBlockers and validates linkedBlockers strictly when present', () => {
+    const issues = ['101', '102'].map((id) =>
+      normalizeJiraIssue(
+        jiraIssue(id, {
+          issuelinks:
+            id === '101'
+              ? [
+                  {
+                    id: '10',
+                    type: { id: '1', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' },
+                    inwardIssue: {
+                      id: '102',
+                      key: 'PAY-102',
+                      fields: { summary: 'Blocker summary' },
+                    },
+                  },
+                ]
+              : [],
+        }),
+        new Date(NOW).toISOString(),
+      ),
+    );
+    const snapshotId = newSnapshotId(NOW, 'b'.repeat(32));
+    const snapshot = buildSnapshot({
+      snapshotId,
+      projectId: '100',
+      release: { ...version, title: 'Payments 4.2', status: 'Unreleased' },
+      savedAt: new Date(NOW),
+      collection: {
+        issues,
+        pagesRetrieved: 1,
+        hasMore: false,
+        firstCollectedAt: new Date(NOW).toISOString(),
+        lastCollectedAt: new Date(NOW).toISOString(),
+      },
+    });
+    expect(snapshot.linkedBlockers?.findings).toHaveLength(1);
+    expect(JSON.stringify(snapshot)).not.toContain('Blocker summary');
+
+    const legacyCopy = JSON.parse(JSON.stringify(snapshot)) as Record<string, unknown>;
+    delete legacyCopy.linkedBlockers;
+    expect(
+      parseStoredSnapshot(legacyCopy, { projectId: '100', selection: version, snapshotId }),
+    ).toMatchObject({ ok: true });
+
+    const damaged = JSON.parse(JSON.stringify(snapshot)) as {
+      linkedBlockers: Record<string, unknown>;
+    };
+    damaged.linkedBlockers.extraField = 'bad';
+    expect(
+      parseStoredSnapshot(damaged, { projectId: '100', selection: version, snapshotId }),
+    ).toEqual({ ok: false, reason: 'damaged' });
+  });
 });

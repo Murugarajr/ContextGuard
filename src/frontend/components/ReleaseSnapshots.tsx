@@ -89,6 +89,51 @@ function SnapshotDetails({ snapshot, nowMs }: { snapshot: SnapshotView; nowMs: n
       ) : (
         <p>No matching blockers in the saved issues shown.</p>
       )}
+      {snapshot.linkedBlockers && (
+        <>
+          <h4>Linked blockers as of this snapshot</h4>
+          {snapshot.linkedBlockers.linkEvidence === 'unavailable' ? (
+            <p className="muted">
+              Linked-blocker evidence was unavailable when this snapshot was saved.
+            </p>
+          ) : (
+            <>
+              {snapshot.linkedBlockers.linkEvidence === 'partial' && (
+                <p className="scope-note">
+                  Issue link evidence was partial when this snapshot was saved.
+                </p>
+              )}
+              {snapshot.linkedBlockers.findings.length > 0 ? (
+                <ul className="finding-list">
+                  {snapshot.linkedBlockers.findings.map((finding) => (
+                    <li key={finding.id}>
+                      {finding.blockerIssueKey} blocks {finding.issueKey} ({finding.blockerStatus},
+                      as of the snapshot)
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No matching linked blockers in the saved issues shown.</p>
+              )}
+              {snapshot.linkedBlockers.notEvaluated.length > 0 && (
+                <details className="unevaluated-issues">
+                  <summary>
+                    Not-evaluated linked blockers as of this snapshot:{' '}
+                    {snapshot.linkedBlockers.notEvaluated.length}
+                  </summary>
+                  <ul>
+                    {snapshot.linkedBlockers.notEvaluated.map((item, index) => (
+                      <li key={`${item.scope}:${index}`}>
+                        {item.scope}: {item.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </>
+          )}
+        </>
+      )}
       {snapshot.issues.length > 0 && (
         <div className="table-scroll">
           <table>

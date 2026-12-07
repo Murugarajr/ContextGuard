@@ -394,4 +394,53 @@ describe('snapshot-to-snapshot comparison: failure states', () => {
       }),
     ]);
   });
+
+  it('compares linked blockers between snapshots and excludes hidden issues from linked deltas', async () => {
+    const blocked113 = {
+      id: '21',
+      type: { id: '1', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' },
+      inwardIssue: { id: '114', key: 'PAY-114' },
+    };
+    const outward114 = {
+      id: '21',
+      type: { id: '1', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' },
+      outwardIssue: { id: '113', key: 'PAY-113' },
+    };
+    const hiddenBlock115 = {
+      id: '22',
+      type: { id: '1', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' },
+      inwardIssue: { id: '115', key: 'PAY-115' },
+    };
+
+    const { jira, compare } = await twoSnapshots(
+      {
+        issues: [
+          jiraIssue('113', { issuelinks: [blocked113] }),
+          jiraIssue('114', { issuelinks: [outward114] }),
+        ],
+      },
+      {
+        issues: [
+          jiraIssue('113', { issuelinks: [blocked113, hiddenBlock115] }),
+          jiraIssue('114', {
+            issuelinks: [outward114],
+            resolution: { id: '1', name: 'Done' },
+          }),
+          jiraIssue('115', { issuelinks: [] }),
+        ],
+      },
+    );
+    visibleExcept(jira, ['115']);
+    const result = await comparison(compare());
+    expect(result.linkedBlockers?.cleared).toEqual([
+      {
+        pairId: '113:114',
+        issueKey: 'PAY-113',
+        blockerIssueKey: 'PAY-114',
+        label: 'PAY-114 blocks PAY-113',
+      },
+    ]);
+    expect(result.linkedBlockers?.added).toEqual([]);
+    expect(JSON.stringify(result)).not.toContain('PAY-115');
+  });
 });

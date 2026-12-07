@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { ReleaseSelection } from '../../shared/types/release';
-import { compareSnapshot } from '../../shared/snapshot/compareSnapshot';
+import {
+  buildLinkedBlockerState,
+  compareSnapshot,
+  filterVisibleLinkedBlockers,
+} from '../../shared/snapshot/compareSnapshot';
 import type {
   SnapshotIssue,
   SnapshotPairCompareResult,
@@ -171,6 +175,12 @@ export class ReleaseSnapshotService {
       snapshot.issues.map((issue) => issue.id),
     );
     const issues = snapshot.issues.filter((issue) => visible.has(issue.id));
+    const hiddenIds = new Set(
+      snapshot.issues.filter((issue) => !visible.has(issue.id)).map((issue) => issue.id),
+    );
+    const linkedBlockers = snapshot.linkedBlockers
+      ? filterVisibleLinkedBlockers(snapshot.linkedBlockers, visible, hiddenIds)
+      : undefined;
     return {
       state: 'available',
       snapshot: {
@@ -181,6 +191,7 @@ export class ReleaseSnapshotService {
         coverage: snapshot.coverage,
         issues,
         hiddenCount: snapshot.issues.length - issues.length,
+        ...(linkedBlockers !== undefined ? { linkedBlockers } : {}),
       },
     };
   }
@@ -221,11 +232,25 @@ export class ReleaseSnapshotService {
       projectId,
       missing.map((issue) => issue.id),
     );
+    const visibleSavedIds = new Set([...currentIds, ...visibleMissingIds]);
+    const hiddenSavedIds = new Set(
+      snapshot.issues.filter((issue) => !visibleSavedIds.has(issue.id)).map((issue) => issue.id),
+    );
+    const beforeLinkedBlockers = filterVisibleLinkedBlockers(
+      snapshot.linkedBlockers ?? { linkEvidence: 'unavailable', findings: [], notEvaluated: [] },
+      visibleSavedIds,
+      hiddenSavedIds,
+    );
+    const afterLinkedBlockers = buildLinkedBlockerState(collection.issues);
     const diff = compareSnapshot({
       saved: snapshot.issues,
       current,
       currentPartial: collection.hasMore,
       visibleMissingIds,
+      beforeLinkedBlockers,
+      afterLinkedBlockers,
+      beforeLabel: 'Saved snapshot',
+      afterLabel: 'Current release collection',
     });
     return {
       state: 'available',
@@ -304,12 +329,27 @@ export class ReleaseSnapshotService {
         visible.add(id);
     const beforeIssues = before.issues.filter((issue) => visible.has(issue.id));
     const afterIssues = after.issues.filter((issue) => visible.has(issue.id));
+    const hiddenIds = new Set(allIds.filter((id) => !visible.has(id)));
+    const beforeLinkedBlockers = filterVisibleLinkedBlockers(
+      before.linkedBlockers ?? { linkEvidence: 'unavailable', findings: [], notEvaluated: [] },
+      visible,
+      hiddenIds,
+    );
+    const afterLinkedBlockers = filterVisibleLinkedBlockers(
+      after.linkedBlockers ?? { linkEvidence: 'unavailable', findings: [], notEvaluated: [] },
+      visible,
+      hiddenIds,
+    );
     const diff = compareSnapshot({
       saved: beforeIssues,
       current: afterIssues,
       currentPartial: after.coverage.hasMore,
       // Every remaining before-side issue is visible; hidden ones were removed above.
       visibleMissingIds: new Set(beforeIssues.map((issue) => issue.id)),
+      beforeLinkedBlockers,
+      afterLinkedBlockers,
+      beforeLabel: 'Earlier snapshot',
+      afterLabel: 'Later snapshot',
     });
     const side = (snapshot: StoredSnapshot) => ({
       snapshotId: snapshot.snapshotId,

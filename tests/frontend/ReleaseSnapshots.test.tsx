@@ -286,6 +286,53 @@ describe('saved snapshot rendering safety', () => {
     expect(details.querySelector('[onerror]')).toBeNull();
     expect(globalThis.document.querySelector('img, script')).toBeNull();
   });
+
+  it('shows linked blockers and unavailable or not-evaluated disclosures in snapshot view', async () => {
+    renderPanel();
+    await showList(listed({ snapshots: [summary('a', 5)] }));
+    vi.mocked(invoke).mockResolvedValueOnce(
+      ok({
+        state: 'available',
+        snapshot: view({
+          issues: [issue('113'), issue('114')],
+          linkedBlockers: {
+            linkEvidence: 'available',
+            findings: [
+              {
+                id: '113:114',
+                issueId: '113',
+                issueKey: 'PAY-113',
+                blockerIssueId: '114',
+                blockerIssueKey: 'PAY-114',
+                blockerStatus: 'To Do',
+                relationship: 'blocks',
+              },
+            ],
+            notEvaluated: [
+              {
+                issueId: '113',
+                issueKey: 'PAY-113',
+                targetIssueId: '117',
+                targetIssueKey: 'PAY-117',
+                scope: 'PAY-113 -> PAY-117',
+                reason: 'Linked blocker PAY-117 is outside the collected release context.',
+              },
+            ],
+          },
+        }),
+      }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'View' }));
+    const details = await screen.findByRole('region', { name: 'Saved snapshot details' });
+    expect(within(details).getByText('Linked blockers as of this snapshot')).toBeTruthy();
+    expect(
+      within(details).getByText('PAY-114 blocks PAY-113 (To Do, as of the snapshot)'),
+    ).toBeTruthy();
+    await userEvent.click(
+      within(details).getByText('Not-evaluated linked blockers as of this snapshot: 1'),
+    );
+    expect(within(details).getByText(/PAY-113 -> PAY-117/)).toBeTruthy();
+  });
 });
 
 describe('snapshotAge', () => {

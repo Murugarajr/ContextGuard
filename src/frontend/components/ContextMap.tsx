@@ -1,6 +1,48 @@
 import { useState } from 'react';
+import type { AggregatedConfluencePageState } from '../../shared/types/confluence';
 import type { ReleaseContext, SourceResult } from '../../shared/types/context';
 import { sourceHasData } from '../../shared/context/releaseContext';
+
+type UncollectedConfluencePage = Exclude<AggregatedConfluencePageState, { state: 'collected' }>;
+
+const isAttemptedFailure = (
+  item: AggregatedConfluencePageState,
+): item is Extract<UncollectedConfluencePage, { state: 'unavailable' | 'denied' | 'failed' }> =>
+  item.state === 'unavailable' || item.state === 'denied' || item.state === 'failed';
+
+const isCappedPage = (
+  item: AggregatedConfluencePageState,
+): item is Extract<UncollectedConfluencePage, { state: 'not-collected' }> =>
+  item.state === 'not-collected' && item.reason === 'limit-reached';
+
+const isNotRequestedPage = (
+  item: AggregatedConfluencePageState,
+): item is Extract<UncollectedConfluencePage, { state: 'not-collected' }> =>
+  item.state === 'not-collected' && item.reason !== 'limit-reached';
+
+function UncollectedPageGroup({
+  title,
+  entries,
+}: {
+  title: string;
+  entries: readonly UncollectedConfluencePage[];
+}) {
+  if (entries.length === 0) return null;
+  return (
+    <>
+      <h4>{title}</h4>
+      <ul>
+        {entries.map((entry) => (
+          <li key={`${entry.pageId}:${entry.state}:${entry.reason}`}>
+            Page {entry.pageId}: {pageStateLabel(entry.state, entry.reason)}
+            {entry.referencedBy.length > 0 &&
+              ` · Referenced by ${entry.referencedBy.map((r) => r.issueKey).join(', ')}`}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
 function pageStateLabel(state: string, reason: string): string {
   if (state === 'not-collected' && reason === 'limit-reached') {
@@ -50,7 +92,9 @@ export function ContextMap({
   const confluenceStates = sourceHasData(context.sources.confluence)
     ? (context.sources.confluence.data.pageStates ?? [])
     : [];
-  const uncollectedPages = confluenceStates.filter((item) => item.state !== 'collected');
+  const attemptedFailedPages = confluenceStates.filter(isAttemptedFailure);
+  const cappedPages = confluenceStates.filter(isCappedPage);
+  const notRequestedPages = confluenceStates.filter(isNotRequestedPage);
   return (
     <details className="context-map" onToggle={(event) => setExpanded(event.currentTarget.open)}>
       <summary>Release context map</summary>
@@ -115,55 +159,53 @@ export function ContextMap({
             {sourceHasData(context.sources.confluence) && (
               <>
                 {context.pages.length > 0 && (
-                  <ul>
-                    {context.pages.map((page) => {
-                      const stateEntry = confluenceStates.find(
-                        (item) => item.state === 'collected' && item.pageId === page.id,
-                      );
-                      const url = page.evidence[0]?.url;
-                      const refKeys =
-                        stateEntry?.referencedBy.map((item) => item.issueKey).join(', ') ?? '';
-                      return (
-                        <li key={page.id}>
-                          {url ? (
-                            <button className="link" onClick={() => openLink(url, page.title)}>
-                              {page.title}
-                            </button>
-                          ) : (
-                            page.title
-                          )}{' '}
-                          · Version {page.version > 0 ? page.version : 'unavailable'} ·{' '}
-                          {page.modifiedAt.state === 'available'
-                            ? `Modified ${new Date(page.modifiedAt.value).toLocaleString()} · `
-                            : 'Modified time unavailable · '}
-                          {page.classification === 'unverified'
-                            ? 'Classification unverified'
-                            : page.classification === 'explicit-decision'
-                              ? 'Explicit decision evidence'
-                              : 'Explicit requirement evidence'}
-                          {refKeys && ` · Referenced by ${refKeys}`}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-                {uncollectedPages.length > 0 && (
                   <>
-                    <h4>Uncollected or unavailable referenced pages</h4>
+                    <h4>Collected pages</h4>
                     <ul>
-                      {uncollectedPages.map((entry) => (
-                        <li key={`${entry.pageId}:${entry.state}`}>
-                          Page {entry.pageId}: {pageStateLabel(entry.state, entry.reason)}
-                          {entry.referencedBy.length > 0 &&
-                            ` · Referenced by ${entry.referencedBy.map((r) => r.issueKey).join(', ')}`}
-                        </li>
-                      ))}
+                      {context.pages.map((page) => {
+                        const stateEntry = confluenceStates.find(
+                          (item) => item.state === 'collected' && item.pageId === page.id,
+                        );
+                        const url = page.evidence[0]?.url;
+                        const refKeys =
+                          stateEntry?.referencedBy.map((item) => item.issueKey).join(', ') ?? '';
+                        return (
+                          <li key={page.id}>
+                            {url ? (
+                              <button className="link" onClick={() => openLink(url, page.title)}>
+                                {page.title}
+                              </button>
+                            ) : (
+                              page.title
+                            )}{' '}
+                            · Version {page.version > 0 ? page.version : 'unavailable'} ·{' '}
+                            {page.modifiedAt.state === 'available'
+                              ? `Modified ${new Date(page.modifiedAt.value).toLocaleString()} · `
+                              : 'Modified time unavailable · '}
+                            {page.classification === 'unverified'
+                              ? 'Classification unverified'
+                              : page.classification === 'explicit-decision'
+                                ? 'Explicit decision evidence'
+                                : 'Explicit requirement evidence'}
+                            {refKeys && ` · Referenced by ${refKeys}`}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </>
                 )}
-                {context.pages.length === 0 && uncollectedPages.length === 0 && (
-                  <p>No pages in this collected source result.</p>
-                )}
+                <UncollectedPageGroup
+                  title="Attempted but unavailable or failed"
+                  entries={attemptedFailedPages}
+                />
+                <UncollectedPageGroup title="Not collected due to cap" entries={cappedPages} />
+                <UncollectedPageGroup title="Pages not requested" entries={notRequestedPages} />
+                {context.pages.length === 0 &&
+                  attemptedFailedPages.length === 0 &&
+                  cappedPages.length === 0 &&
+                  notRequestedPages.length === 0 && (
+                    <p>No pages in this collected source result.</p>
+                  )}
               </>
             )}
             <p className="muted">

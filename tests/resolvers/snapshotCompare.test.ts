@@ -375,4 +375,99 @@ describe('snapshot comparison: failure states', () => {
     expect(store.read).toHaveBeenCalledWith(snapshotKey('100', version, unknown));
     expect(jira.search).not.toHaveBeenCalled();
   });
+
+  it('tracks linked-blocker additions, cleared links, external targets, and legacy unavailable disclosures', async () => {
+    const blockedLink = {
+      id: '11',
+      type: { id: '1', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' },
+      inwardIssue: { id: '114', key: 'PAY-114' },
+    };
+    const reciprocalOutward = {
+      id: '11',
+      type: { id: '1', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' },
+      outwardIssue: { id: '113', key: 'PAY-113' },
+    };
+    const externalLink = {
+      id: '12',
+      type: { id: '1', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' },
+      inwardIssue: { id: '117', key: 'PAY-117' },
+    };
+
+    const { jira, compare } = await savedSnapshot([
+      jiraIssue('113', { issuelinks: [blockedLink, externalLink] }),
+      jiraIssue('114', { issuelinks: [reciprocalOutward] }),
+    ]);
+
+    vi.mocked(jira.search).mockResolvedValueOnce({
+      issues: [
+        jiraIssue('113', { issuelinks: [blockedLink, externalLink] }),
+        jiraIssue('114', {
+          issuelinks: [reciprocalOutward],
+          resolution: { id: '1', name: 'Done' },
+        }),
+        jiraIssue('115', {
+          issuelinks: [
+            {
+              id: '13',
+              type: { id: '1', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' },
+              inwardIssue: { id: '116', key: 'PAY-116' },
+            },
+          ],
+        }),
+        jiraIssue('116', { issuelinks: [] }),
+      ],
+      isLast: true,
+    });
+
+    const result = await comparison(compare);
+    expect(result.linkedBlockers).toEqual({
+      added: [
+        {
+          pairId: '115:116',
+          issueKey: 'PAY-115',
+          blockerIssueKey: 'PAY-116',
+          label: 'PAY-116 blocks PAY-115',
+        },
+      ],
+      cleared: [
+        {
+          pairId: '113:114',
+          issueKey: 'PAY-113',
+          blockerIssueKey: 'PAY-114',
+          label: 'PAY-114 blocks PAY-113',
+        },
+      ],
+      unchanged: [],
+      leftRelease: [],
+      notEvaluated: [
+        {
+          issueId: '113',
+          issueKey: 'PAY-113',
+          targetIssueId: '117',
+          targetIssueKey: 'PAY-117',
+          scope: 'PAY-113 -> PAY-117',
+          reason: 'Linked blocker PAY-117 is outside the collected release context.',
+        },
+      ],
+      unavailableEvidence: [],
+    });
+
+    // Legacy snapshot without stored linkedBlockers discloses unavailability instead of false additions.
+    const legacySetup = await savedSnapshot([jiraIssue('113'), jiraIssue('114')]);
+    const legacyKey = snapshotKey('100', version, legacySetup.snapshotId);
+    const entry = legacySetup.data.get(legacyKey)!;
+    delete (entry.value as Record<string, unknown>).linkedBlockers;
+    vi.mocked(legacySetup.jira.search).mockResolvedValueOnce({
+      issues: [
+        jiraIssue('113', { issuelinks: [blockedLink] }),
+        jiraIssue('114', { issuelinks: [reciprocalOutward] }),
+      ],
+      isLast: true,
+    });
+    const legacyResult = await comparison(legacySetup.compare);
+    expect(legacyResult.linkedBlockers?.added).toEqual([]);
+    expect(legacyResult.linkedBlockers?.unavailableEvidence[0]).toContain(
+      'does not contain linked-blocker evidence',
+    );
+  });
 });

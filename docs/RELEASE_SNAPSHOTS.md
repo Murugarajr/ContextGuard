@@ -102,7 +102,8 @@ An open snapshot has a **Compare with current** button. The backend re-checks ac
 Issues are matched by ID. The result shows:
 
 - **Added since the snapshot**, **No longer in this release** (saved issues you can still see that have left the release), and **Changed**, with before and after text for key, summary, status, status category, resolution and labels. Label order is ignored; resolutions are compared by ID.
-- **Blocker check change**, using the existing rule on both sides: new, no longer blockers, left the release, still blockers.
+- **Blocker check change**, using the existing label/resolution rule on both sides: new, no longer blockers, left the release, still blockers.
+- **Linked blocker check change** (added locally after 4.8.0, undeployed): evaluates compact, visibility-filtered `linkedBlockers` metadata captured alongside new v1 snapshots (`added`, `cleared`, `leftRelease`, `unchanged`, `notEvaluated`, and `unavailableEvidence`). Legacy v1 snapshots without `linkedBlockers` parse cleanly and report unavailable linked-blocker evidence instead of inferring changes.
 - Counts of unchanged and hidden issues.
 
 | Situation                                                    | Shown as                                                                                                                                         |

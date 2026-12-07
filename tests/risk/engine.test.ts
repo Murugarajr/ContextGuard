@@ -269,4 +269,191 @@ describe('Phase 3 multi-rule risk engine and scoring', () => {
       }),
     );
   });
+
+  it.each([
+    {
+      name: '4 collected of 5 attempted (1 failed/not-found) plus 2 capped',
+      fetchedCount: 5,
+      cappedCount: 2,
+      pageStates: [
+        ...['229701', '229702', '229703', '229704'].map((pageId) => ({
+          state: 'collected' as const,
+          pageId,
+          url: `/wiki/pages/viewpage.action?pageId=${pageId}`,
+          referencedBy: [],
+          collectedAt: '2026-12-07T10:00:00.000Z',
+          data: {
+            title: { state: 'available' as const, value: `Page ${pageId}` },
+            version: { state: 'available' as const, value: 1 },
+            ownerId: { state: 'available' as const, value: 'owner-1' },
+            modifiedAt: { state: 'available' as const, value: '2026-12-06T10:00:00.000Z' },
+            content: { state: 'available' as const, text: 'Current spec', reasons: [] },
+            classification: 'unverified' as const,
+          },
+          labels: { state: 'not-requested' as const },
+          versions: { state: 'not-requested' as const },
+        })),
+        {
+          state: 'unavailable' as const,
+          pageId: '999999999',
+          url: '/wiki/pages/viewpage.action?pageId=999999999',
+          referencedBy: [],
+          reason: 'not-found-or-inaccessible' as const,
+          attemptedAt: '2026-12-07T10:00:00.000Z',
+        },
+        ...['229705', '229706'].map((pageId) => ({
+          state: 'not-collected' as const,
+          pageId,
+          url: `/wiki/pages/viewpage.action?pageId=${pageId}`,
+          referencedBy: [],
+          reason: 'limit-reached' as const,
+        })),
+      ],
+      expected:
+        'Only 4 of 5 attempted Confluence pages were collected (1 failed or unavailable); 2 additional referenced pages exceeded the cap.',
+    },
+    {
+      name: 'all 5 attempted collected plus 2 capped',
+      fetchedCount: 5,
+      cappedCount: 2,
+      pageStates: [
+        ...['229701', '229702', '229703', '229704', '229705'].map((pageId) => ({
+          state: 'collected' as const,
+          pageId,
+          url: `/wiki/pages/viewpage.action?pageId=${pageId}`,
+          referencedBy: [],
+          collectedAt: '2026-12-07T10:00:00.000Z',
+          data: {
+            title: { state: 'available' as const, value: `Page ${pageId}` },
+            version: { state: 'available' as const, value: 1 },
+            ownerId: { state: 'available' as const, value: 'owner-1' },
+            modifiedAt: { state: 'available' as const, value: '2026-12-06T10:00:00.000Z' },
+            content: { state: 'available' as const, text: 'Current spec', reasons: [] },
+            classification: 'unverified' as const,
+          },
+          labels: { state: 'not-requested' as const },
+          versions: { state: 'not-requested' as const },
+        })),
+        ...['229706', '229707'].map((pageId) => ({
+          state: 'not-collected' as const,
+          pageId,
+          url: `/wiki/pages/viewpage.action?pageId=${pageId}`,
+          referencedBy: [],
+          reason: 'limit-reached' as const,
+        })),
+      ],
+      expected:
+        'Collected all 5 attempted Confluence pages within the cap; 2 additional referenced pages exceeded the cap.',
+    },
+    {
+      name: '2 collected of 3 attempted with 1 failed and 0 capped',
+      fetchedCount: 3,
+      cappedCount: 0,
+      pageStates: [
+        ...['229701', '229702'].map((pageId) => ({
+          state: 'collected' as const,
+          pageId,
+          url: `/wiki/pages/viewpage.action?pageId=${pageId}`,
+          referencedBy: [],
+          collectedAt: '2026-12-07T10:00:00.000Z',
+          data: {
+            title: { state: 'available' as const, value: `Page ${pageId}` },
+            version: { state: 'available' as const, value: 1 },
+            ownerId: { state: 'available' as const, value: 'owner-1' },
+            modifiedAt: { state: 'available' as const, value: '2026-12-06T10:00:00.000Z' },
+            content: { state: 'available' as const, text: 'Current spec', reasons: [] },
+            classification: 'unverified' as const,
+          },
+          labels: { state: 'not-requested' as const },
+          versions: { state: 'not-requested' as const },
+        })),
+        {
+          state: 'failed' as const,
+          pageId: '229703',
+          url: '/wiki/pages/viewpage.action?pageId=229703',
+          referencedBy: [],
+          reason: 'upstream-error' as const,
+          attemptedAt: '2026-12-07T10:00:00.000Z',
+        },
+      ],
+      expected: 'Only 2 of 3 attempted Confluence pages were collected (1 failed or unavailable).',
+    },
+    {
+      name: '1 collected, 1 rate-limited attempt, 1 not requested due to stop, 1 capped',
+      fetchedCount: 2,
+      cappedCount: 1,
+      pageStates: [
+        {
+          state: 'collected' as const,
+          pageId: '229701',
+          url: '/wiki/pages/viewpage.action?pageId=229701',
+          referencedBy: [],
+          collectedAt: '2026-12-07T10:00:00.000Z',
+          data: {
+            title: { state: 'available' as const, value: 'Page 229701' },
+            version: { state: 'available' as const, value: 1 },
+            ownerId: { state: 'available' as const, value: 'owner-1' },
+            modifiedAt: { state: 'available' as const, value: '2026-12-06T10:00:00.000Z' },
+            content: { state: 'available' as const, text: 'Current spec', reasons: [] },
+            classification: 'unverified' as const,
+          },
+          labels: { state: 'not-requested' as const },
+          versions: { state: 'not-requested' as const },
+        },
+        {
+          state: 'unavailable' as const,
+          pageId: '229702',
+          url: '/wiki/pages/viewpage.action?pageId=229702',
+          referencedBy: [],
+          reason: 'rate-limited' as const,
+          attemptedAt: '2026-12-07T10:00:00.000Z',
+        },
+        {
+          state: 'not-collected' as const,
+          pageId: '229703',
+          url: '/wiki/pages/viewpage.action?pageId=229703',
+          referencedBy: [],
+          reason: 'rate-limited' as const,
+        },
+        {
+          state: 'not-collected' as const,
+          pageId: '229704',
+          url: '/wiki/pages/viewpage.action?pageId=229704',
+          referencedBy: [],
+          reason: 'limit-reached' as const,
+        },
+      ],
+      expected:
+        'Only 1 of 2 attempted Confluence pages were collected (1 failed or unavailable); 1 additional referenced page exceeded the cap; 1 referenced page could not be requested.',
+    },
+  ])(
+    'discloses exact collected/attempted/capped counts for $name',
+    ({ fetchedCount, cappedCount, pageStates, expected }) => {
+      const at = '2026-12-07T10:00:00.000Z';
+      const confluence = toConfluenceSourceResult({
+        state: 'completed',
+        collectedAt: at,
+        totalReferences: pageStates.length,
+        fetchedCount,
+        cappedCount,
+        jiraHasMore: false,
+        jiraDescriptionsPartial: false,
+        pageStates,
+      });
+      const context = assembleReleaseContext(
+        {
+          ...blockerContext,
+          coverage: { ...blockerContext.coverage, firstCollectedAt: at, lastCollectedAt: at },
+        },
+        { confluence },
+      );
+      const report = evaluateReleaseRisk(context);
+      expect(report.unavailableSources).toContainEqual({
+        source: 'confluence',
+        label: 'Confluence',
+        state: 'partial',
+        message: expected,
+      });
+    },
+  );
 });

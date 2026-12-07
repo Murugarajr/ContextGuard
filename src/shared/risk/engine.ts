@@ -1,4 +1,4 @@
-import type { ReleaseContext } from '../types/context';
+import type { ConfluenceContext, ReleaseContext } from '../types/context';
 import type { EvidenceLink } from '../types/evidence';
 import type {
   BlockerFinding,
@@ -56,6 +56,52 @@ function blockerToRiskFinding(finding: BlockerFinding): RiskFinding {
   };
 }
 
+function confluencePartialMessage(data: ConfluenceContext): string {
+  const states = data.pageStates ?? [];
+  const collected =
+    states.length > 0
+      ? states.filter((entry) => entry.state === 'collected').length
+      : data.pages.length;
+  const failedOrUnavailable = states.filter(
+    (entry) =>
+      entry.state === 'unavailable' || entry.state === 'denied' || entry.state === 'failed',
+  ).length;
+  const capped =
+    data.cappedCount ??
+    states.filter((entry) => entry.state === 'not-collected' && entry.reason === 'limit-reached')
+      .length;
+  const notRequested = states.filter(
+    (entry) => entry.state === 'not-collected' && entry.reason !== 'limit-reached',
+  ).length;
+  const attempted = data.fetchedCount ?? collected + failedOrUnavailable;
+  const pages = (count: number) => (count === 1 ? 'page' : 'pages');
+
+  const parts: string[] = [];
+  if (failedOrUnavailable > 0 && attempted > 0) {
+    parts.push(
+      `Only ${collected} of ${attempted} attempted Confluence ${pages(attempted)} were collected (${failedOrUnavailable} failed or unavailable)`,
+    );
+  } else if (capped > 0 && attempted > 0) {
+    parts.push(
+      `Collected all ${collected} attempted Confluence ${pages(attempted)} within the cap`,
+    );
+  } else if (notRequested > 0 && attempted > 0) {
+    parts.push(`Collected ${collected} of ${attempted} attempted Confluence ${pages(attempted)}`);
+  }
+
+  if (capped > 0) {
+    parts.push(`${capped} additional referenced ${pages(capped)} exceeded the cap`);
+  }
+  if (notRequested > 0) {
+    parts.push(`${notRequested} referenced ${pages(notRequested)} could not be requested`);
+  }
+
+  if (parts.length > 0) {
+    return `${parts.join('; ')}.`;
+  }
+  return 'Confluence release aggregation is partial; some referenced pages or descriptions could not be fully collected.';
+}
+
 function collectUnavailableSources(context: ReleaseContext): UnavailableSourceNote[] {
   const notes: UnavailableSourceNote[] = [];
   const { sources, coverage } = context;
@@ -109,10 +155,7 @@ function collectUnavailableSources(context: ReleaseContext): UnavailableSourceNo
       source: 'confluence',
       label: 'Confluence',
       state: 'partial',
-      message:
-        sources.confluence.data.cappedCount && sources.confluence.data.cappedCount > 0
-          ? `Only the first ${sources.confluence.data.pages.length} collected Confluence pages were inspected; ${sources.confluence.data.cappedCount} additional referenced pages exceeded the cap.`
-          : 'Confluence release aggregation is partial; some referenced pages or descriptions could not be fully collected.',
+      message: confluencePartialMessage(sources.confluence.data),
     });
   }
 
