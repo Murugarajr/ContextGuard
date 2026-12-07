@@ -1,5 +1,6 @@
 import type {
   ConfluenceContext,
+  GraphContext,
   ContextSources,
   ReleaseContext,
   SourceResult,
@@ -8,6 +9,7 @@ import type {
 } from '../types/context';
 import type { ConfluencePage } from '../types/decision';
 import type { ReleaseConfluenceResult } from '../types/confluence';
+import type { ReleaseDependencyResult } from '../types/dependency';
 import type { ReleaseIssuesPage } from '../types/release';
 import type { EvidenceLink } from '../types/evidence';
 
@@ -116,6 +118,124 @@ export function toConfluenceSourceResult(
     coverage: {
       hasMore: result.cappedCount > 0 || result.jiraHasMore,
       scope: 'explicitly-referenced-pages',
+    },
+  };
+}
+
+/** Converts bounded Teamwork Graph dependency output into a normalized SourceResult. */
+export function toTeamworkGraphSourceResult(
+  result: ReleaseDependencyResult,
+): SourceResult<GraphContext> {
+  if (result.state !== 'completed') {
+    return { state: 'error', code: result.state, attemptedAt: result.attemptedAt };
+  }
+
+  if (
+    result.fatalFailure &&
+    result.dependencyStates.every((entry) => entry.state !== 'collected')
+  ) {
+    if (result.fatalFailure.state === 'denied') {
+      return { state: 'denied', code: result.fatalFailure.reason, attemptedAt: result.collectedAt };
+    }
+    return { state: 'error', code: result.fatalFailure.reason, attemptedAt: result.collectedAt };
+  }
+
+  const dependencies: GraphContext['dependencies'] = [];
+  const relationships: ContextRelationship[] = [];
+  let hasUnavailableOrFailed = Boolean(result.fatalFailure);
+  let allDenied = result.dependencyStates.length > 0;
+  let firstErrorCode: string | undefined;
+
+  for (const entry of result.dependencyStates) {
+    if (entry.state === 'collected') {
+      allDenied = false;
+      const depEvidence: EvidenceLink = {
+        id: `teamworkGraph:${entry.targetAri}`,
+        source: 'teamwork-graph',
+        type: 'dependency',
+        label: entry.targetKey,
+        objectKey: entry.targetKey,
+        url: entry.webUrl,
+        collectedAt: entry.collectedAt,
+      };
+      const sourceEvidence: EvidenceLink[] = entry.referencedBy.map((ref) => ({
+        id: `jira:${ref.issueId}`,
+        source: 'jira',
+        type: 'jira-issue',
+        label: ref.issueKey,
+        objectKey: ref.issueKey,
+        url: ref.issueUrl,
+        collectedAt: ref.collectedAt,
+      }));
+
+      dependencies.push({
+        id: entry.targetIssueId,
+        title: entry.title,
+        relationshipBasis: entry.relationshipBasis,
+        readiness:
+          entry.readiness === 'ready'
+            ? { state: 'available', value: 'ready' }
+            : entry.readiness === 'not-ready'
+              ? { state: 'available', value: 'not-ready' }
+              : { state: 'unavailable', reason: entry.readinessReason },
+        ownerIds: { state: 'unavailable', reason: 'missing' },
+        evidence: [depEvidence, ...sourceEvidence],
+      });
+
+      for (const ref of entry.referencedBy) {
+        relationships.push({
+          id: `twg:${ref.issueId}:${entry.targetIssueId}`,
+          sourceId: ref.issueId,
+          targetId: entry.targetIssueId,
+          targetKey: entry.targetKey,
+          label: 'blocked by',
+          basis: 'explicit-source-relationship',
+          direction: 'inward',
+          evidence: [depEvidence],
+        });
+      }
+    } else {
+      hasUnavailableOrFailed = true;
+      if (entry.state !== 'denied') {
+        allDenied = false;
+        firstErrorCode ??= entry.reason;
+      }
+    }
+  }
+
+  if (
+    dependencies.length === 0 &&
+    result.totalTargetsDiscovered > 0 &&
+    allDenied &&
+    !result.dependencyStates.some(
+      (entry) => entry.state !== 'collected' && entry.reason === 'omitted-or-inaccessible',
+    )
+  ) {
+    return {
+      state: 'denied',
+      code: firstErrorCode ?? 'access-denied',
+      attemptedAt: result.collectedAt,
+    };
+  }
+
+  const isPartial = result.cappedCount > 0 || hasUnavailableOrFailed || result.jiraHasMore;
+
+  return {
+    state: isPartial ? 'partial' : 'available',
+    data: {
+      people: [],
+      teams: [],
+      dependencies,
+      relationships,
+      dependencyStates: result.dependencyStates,
+      fetchedRequests: result.fetchedRequests,
+      cappedCount: result.cappedCount,
+      jiraHasMore: result.jiraHasMore,
+    },
+    collectedAt: result.collectedAt,
+    coverage: {
+      hasMore: result.cappedCount > 0 || result.jiraHasMore,
+      scope: 'release-issue-blocking-dependencies',
     },
   };
 }

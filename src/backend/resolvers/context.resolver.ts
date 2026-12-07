@@ -4,6 +4,7 @@ import { cursor, offset, record, selection, numericId } from '../utils/validatio
 import { safely } from '../utils/errors';
 import { AppError } from '../utils/errors';
 import { ConfluenceCollector, unavailableConfluence } from '../collectors/confluence.collector';
+import type { TeamworkGraphCollector } from '../collectors/teamworkGraph.collector';
 
 function optionalBoolean(value: unknown): boolean | undefined {
   if (value === undefined || typeof value === 'boolean') return value;
@@ -13,6 +14,7 @@ function optionalBoolean(value: unknown): boolean | undefined {
 export function createContextHandlers(
   collector: JiraReleaseCollector,
   confluence?: ConfluenceCollector,
+  teamworkGraph?: TeamworkGraphCollector,
 ) {
   return {
     getConfluencePage: (request: { payload: unknown; context: unknown }) =>
@@ -55,6 +57,23 @@ export function createContextHandlers(
             jiraHasMore: refs.jiraHasMore,
             jiraDescriptionsPartial: refs.jiraDescriptionsPartial,
           },
+        );
+      }),
+    getReleaseDependencies: (request: { payload: unknown; context: unknown }) =>
+      safely(async () => {
+        const projectId = projectFromContext(request.context);
+        const input = record(request.payload);
+        const collection = await collector.releaseIssuesForDependencies(
+          projectId,
+          selection(input.release),
+        );
+        if (!teamworkGraph) {
+          throw new AppError('UPSTREAM_ERROR', 'Teamwork Graph collection is unavailable.');
+        }
+        return teamworkGraph.collectForRelease(
+          collection.issues,
+          record(request.context).cloudId,
+          collection.hasMore,
         );
       }),
     listReleases: (request: { payload: unknown; context: unknown }) =>

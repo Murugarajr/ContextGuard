@@ -11,12 +11,15 @@ import { ReleaseSelector } from './components/ReleaseSelector';
 import { ReleaseSnapshots } from './components/ReleaseSnapshots';
 import { useReleaseContext } from './hooks/useReleaseContext';
 import { useReleaseConfluence } from './hooks/useReleaseConfluence';
+import { useReleaseDependencies } from './hooks/useReleaseDependencies';
 import { ContextMap } from './components/ContextMap';
 import { assembleReleaseContext } from '../shared/context/releaseContext';
 import { evaluateReleaseRisk } from '../shared/risk/engine';
+import { DEPENDENCY_READINESS_RULE_ID } from '../shared/risk/dependencyReadiness';
 import { MISSING_AC_RULE_ID } from '../shared/risk/missingAcceptanceCriteria';
 import { STALE_REQUIREMENT_RULE_ID } from '../shared/risk/staleRequirements';
 import { RELEASE_CONFLUENCE_PAGE_CAP } from '../shared/types/confluence';
+import { TEAMWORK_GRAPH_DEPENDENCY_CAP } from '../shared/types/dependency';
 import type { ReleaseOption, ReleaseOptionsPage } from '../shared/types/release';
 
 export default function App() {
@@ -160,11 +163,15 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
   }, []);
   const visibleData = context.data;
   const confluence = useReleaseConfluence(release, visibleData?.coverage.firstCollectedAt ?? '');
+  const dependencies = useReleaseDependencies(
+    release,
+    visibleData?.coverage.firstCollectedAt ?? '',
+  );
   const releaseContext = visibleData
-    ? assembleReleaseContext(
-        visibleData,
-        confluence.source ? { confluence: confluence.source } : {},
-      )
+    ? assembleReleaseContext(visibleData, {
+        ...(confluence.source ? { confluence: confluence.source } : {}),
+        teamworkGraph: dependencies.source ?? { state: 'unavailable', reason: 'not-requested' },
+      })
     : undefined;
   const riskReport = releaseContext ? evaluateReleaseRisk(releaseContext) : undefined;
   const criteriaFindings =
@@ -181,6 +188,14 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
   );
   const staleUnevaluated =
     riskReport?.notEvaluatedItems.filter((item) => item.ruleId === STALE_REQUIREMENT_RULE_ID) ?? [];
+  const dependencyFindings =
+    riskReport?.findings.filter((finding) => finding.ruleId === DEPENDENCY_READINESS_RULE_ID) ?? [];
+  const dependencySummary = riskReport?.ruleSummaries.find(
+    (summary) => summary.ruleId === DEPENDENCY_READINESS_RULE_ID,
+  );
+  const dependencyUnevaluated =
+    riskReport?.notEvaluatedItems.filter((item) => item.ruleId === DEPENDENCY_READINESS_RULE_ID) ??
+    [];
   function openIssue(url: string, key: string) {
     setLinkError('');
     void router
@@ -332,6 +347,66 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
                   </summary>
                   <ul>
                     {staleUnevaluated.map((item, index) => (
+                      <li key={`${item.scope}:${index}`}>
+                        {item.scope}: {item.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </section>
+          )}
+          {riskReport && dependencySummary && (
+            <section className="risk-findings" aria-label="Dependency readiness check">
+              <div className="section-heading">
+                <div>
+                  <h3>Dependency readiness check</h3>
+                  <p className="muted">
+                    Dependency readiness: {dependencySummary.evaluatedCount} evaluated ·{' '}
+                    {dependencySummary.notEvaluatedCount} not evaluated (cap:{' '}
+                    {TEAMWORK_GRAPH_DEPENDENCY_CAP} cross-release dependencies)
+                  </p>
+                </div>
+                <button disabled={dependencies.loading} onClick={() => void dependencies.collect()}>
+                  {dependencies.loading
+                    ? 'Collecting dependency readiness…'
+                    : dependencies.source
+                      ? 'Refresh dependency readiness'
+                      : 'Collect dependency readiness'}
+                </button>
+              </div>
+              {dependencies.loading && (
+                <p role="status">Collecting cross-release dependency readiness…</p>
+              )}
+              {dependencies.error != null && (
+                <ErrorState error={dependencies.error} retry={() => void dependencies.collect()} />
+              )}
+              {dependencyFindings.length > 0 ? (
+                <ul className="finding-list">
+                  {dependencyFindings.map((finding) => (
+                    <RiskCard key={finding.id} finding={finding} openEvidence={openIssue} />
+                  ))}
+                </ul>
+              ) : dependencySummary.evaluatedCount > 0 ? (
+                <p>No incomplete cross-release dependencies detected in Teamwork Graph.</p>
+              ) : !dependencies.source ? (
+                <p>
+                  Cross-release dependencies have not been collected for this release yet. Collect
+                  up to {TEAMWORK_GRAPH_DEPENDENCY_CAP} cross-release blocked-by dependencies via
+                  Teamwork Graph to evaluate readiness.
+                </p>
+              ) : (
+                <p>No cross-release dependencies could be evaluated for readiness.</p>
+              )}
+              {dependencyUnevaluated.length > 0 && (
+                <details className="unevaluated-issues">
+                  <summary>
+                    Dependency readiness not evaluated: {dependencyUnevaluated.length}{' '}
+                    {dependencyUnevaluated.length === 1 ? 'dependency' : 'dependencies'} — not
+                    collected or evidence unavailable
+                  </summary>
+                  <ul>
+                    {dependencyUnevaluated.map((item, index) => (
                       <li key={`${item.scope}:${index}`}>
                         {item.scope}: {item.reason}
                       </li>

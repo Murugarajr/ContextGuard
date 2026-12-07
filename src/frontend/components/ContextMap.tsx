@@ -54,14 +54,19 @@ function pageStateLabel(state: string, reason: string): string {
   return `Unavailable (${reason})`;
 }
 
-function SourceState<T>({ source }: { source: SourceResult<T> }) {
+function SourceState<T>({
+  source,
+  notRequestedText = 'Not requested in this grouped view; selected page evidence is shown within issue description references',
+}: {
+  source: SourceResult<T>;
+  notRequestedText?: string;
+}) {
   if (source.state === 'unavailable') {
     const reasons = {
       'not-connected': 'Not connected',
       'not-configured': 'Not configured',
       'access-not-approved': 'App access has not been approved',
-      'not-requested':
-        'Not requested in this grouped view; selected page evidence is shown within issue description references',
+      'not-requested': notRequestedText,
     };
     return <p>{reasons[source.reason]}. Context unavailable.</p>;
   }
@@ -81,6 +86,23 @@ function SourceState<T>({ source }: { source: SourceResult<T> }) {
   );
 }
 
+function dependencyFailureLabel(reason?: string): string {
+  switch (reason) {
+    case 'omitted-or-inaccessible':
+      return 'Omitted by Teamwork Graph or inaccessible to current user';
+    case 'denied':
+      return 'Teamwork Graph access denied';
+    case 'rate-limited':
+      return 'Rate-limited before completion';
+    case 'invalid-target':
+      return 'Invalid or unresolvable target issue identifier';
+    case 'limit-reached':
+      return 'Not collected due to cap';
+    default:
+      return 'Collection failed or unavailable';
+  }
+}
+
 export function ContextMap({
   context,
   openLink,
@@ -95,6 +117,20 @@ export function ContextMap({
   const attemptedFailedPages = confluenceStates.filter(isAttemptedFailure);
   const cappedPages = confluenceStates.filter(isCappedPage);
   const notRequestedPages = confluenceStates.filter(isNotRequestedPage);
+  const dependencyStates = sourceHasData(context.sources.teamworkGraph)
+    ? (context.sources.teamworkGraph.data.dependencyStates ?? [])
+    : [];
+  const collectedDependencies = dependencyStates.filter((entry) => entry.state === 'collected');
+  const unavailableDependencies = dependencyStates.filter(
+    (entry) =>
+      entry.state === 'unavailable' || entry.state === 'denied' || entry.state === 'failed',
+  );
+  const cappedDependencies = dependencyStates.filter(
+    (entry) => entry.state === 'not-collected' && entry.reason === 'limit-reached',
+  );
+  const notRequestedDependencies = dependencyStates.filter(
+    (entry) => entry.state === 'not-collected' && entry.reason !== 'limit-reached',
+  );
   return (
     <details className="context-map" onToggle={(event) => setExpanded(event.currentTarget.open)}>
       <summary>Release context map</summary>
@@ -234,20 +270,116 @@ export function ContextMap({
           </section>
           <section aria-label="Graph context group">
             <h3>Teams and dependencies</h3>
-            <SourceState source={context.sources.teamworkGraph} />
+            <SourceState
+              source={context.sources.teamworkGraph}
+              notRequestedText="Not requested in this grouped view; use Collect dependency readiness to query cross-release blocked-by dependencies"
+            />
             {sourceHasData(context.sources.teamworkGraph) && (
               <>
-                <ul>
-                  {context.teams.map((team) => (
-                    <li key={team.id}>{team.name}</li>
-                  ))}
-                  {context.dependencies.map((dependency) => (
-                    <li key={dependency.id}>{dependency.title}</li>
-                  ))}
-                </ul>
-                {context.teams.length === 0 && context.dependencies.length === 0 && (
-                  <p>No teams or dependencies in this collected source result.</p>
+                {context.teams.length > 0 && (
+                  <ul>
+                    {context.teams.map((team) => (
+                      <li key={team.id}>{team.name}</li>
+                    ))}
+                  </ul>
                 )}
+                {collectedDependencies.length > 0 ? (
+                  <ul>
+                    {collectedDependencies.map((entry) => {
+                      const label = entry.targetKey;
+                      const readiness =
+                        entry.readiness === 'ready'
+                          ? 'Done'
+                          : entry.readiness === 'not-ready'
+                            ? 'Not done'
+                            : 'Readiness unavailable';
+                      const blockedList = entry.referencedBy.map((ref) => ref.issueKey).join(', ');
+                      return (
+                        <li key={entry.targetAri}>
+                          {entry.webUrl ? (
+                            <button className="link" onClick={() => openLink(entry.webUrl, label)}>
+                              Open {label} from context map
+                            </button>
+                          ) : (
+                            label
+                          )}
+                          {entry.summary ? ` · ${entry.summary}` : ''} · {readiness}
+                          {entry.statusName ? ` (${entry.statusName})` : ''}
+                          {blockedList ? ` · Blocks ${blockedList}` : ''}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  dependencyStates.length === 0 &&
+                  context.dependencies.length > 0 && (
+                    <ul>
+                      {context.dependencies.map((dependency) => (
+                        <li key={dependency.id}>{dependency.title}</li>
+                      ))}
+                    </ul>
+                  )
+                )}
+                {unavailableDependencies.length > 0 && (
+                  <>
+                    <h4>Attempted dependencies unavailable, omitted, or failed</h4>
+                    <ul>
+                      {unavailableDependencies.map((entry, index) =>
+                        entry.state === 'collected' ? null : (
+                          <li key={`${entry.targetIssueId}:${index}`}>
+                            {entry.targetKey ?? `Issue ${entry.targetIssueId}`}
+                            {' · '}
+                            {dependencyFailureLabel(entry.reason)}
+                            {entry.referencedBy.length > 0
+                              ? ` · Blocks ${entry.referencedBy.map((ref) => ref.issueKey).join(', ')}`
+                              : ''}
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                  </>
+                )}
+                {cappedDependencies.length > 0 && (
+                  <>
+                    <h4>Dependencies not collected due to cap</h4>
+                    <ul>
+                      {cappedDependencies.map((entry, index) =>
+                        entry.state !== 'not-collected' ? null : (
+                          <li key={`cap:${entry.targetIssueId}:${index}`}>
+                            {entry.targetKey ?? `Issue ${entry.targetIssueId}`} ·{' '}
+                            {dependencyFailureLabel(entry.reason)}
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                  </>
+                )}
+                {notRequestedDependencies.length > 0 && (
+                  <>
+                    <h4>Dependencies not requested</h4>
+                    <ul>
+                      {notRequestedDependencies.map((entry, index) =>
+                        entry.state !== 'not-collected' ? null : (
+                          <li key={`notreq:${entry.targetIssueId}:${index}`}>
+                            {entry.targetKey ?? `Issue ${entry.targetIssueId}`} ·{' '}
+                            {dependencyFailureLabel(entry.reason)}
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                  </>
+                )}
+                {context.sources.teamworkGraph.data.jiraHasMore && (
+                  <p className="muted">
+                    Additional Jira release issues beyond the bounded scan cap were not inspected
+                    for dependencies.
+                  </p>
+                )}
+                {context.teams.length === 0 &&
+                  context.dependencies.length === 0 &&
+                  dependencyStates.length === 0 && (
+                    <p>No teams or dependencies in this collected source result.</p>
+                  )}
               </>
             )}
           </section>

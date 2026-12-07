@@ -1,4 +1,4 @@
-import type { ConfluenceContext, ReleaseContext } from '../types/context';
+import type { ConfluenceContext, GraphContext, ReleaseContext } from '../types/context';
 import type { EvidenceLink } from '../types/evidence';
 import type {
   BlockerFinding,
@@ -9,6 +9,7 @@ import type {
   UnavailableSourceNote,
 } from '../types/risk';
 import { sourceHasData } from '../context/releaseContext';
+import { DEPENDENCY_READINESS_RULE_ID, evaluateDependencyReadiness } from './dependencyReadiness';
 import { evaluateMissingAcceptanceCriteria, MISSING_AC_RULE_ID } from './missingAcceptanceCriteria';
 import { evaluateOpenBlockersDetailed } from './openBlockers';
 import { evaluateStaleRequirements, STALE_REQUIREMENT_RULE_ID } from './staleRequirements';
@@ -102,6 +103,48 @@ function confluencePartialMessage(data: ConfluenceContext): string {
   return 'Confluence release aggregation is partial; some referenced pages or descriptions could not be fully collected.';
 }
 
+function teamworkGraphPartialMessage(data: GraphContext): string {
+  const states = data.dependencyStates ?? [];
+  const collected = states.filter((entry) => entry.state === 'collected').length;
+  const failedOrOmitted = states.filter(
+    (entry) =>
+      entry.state === 'unavailable' || entry.state === 'denied' || entry.state === 'failed',
+  ).length;
+  const capped =
+    data.cappedCount ??
+    states.filter((entry) => entry.state === 'not-collected' && entry.reason === 'limit-reached')
+      .length;
+  const notRequested = states.filter(
+    (entry) => entry.state === 'not-collected' && entry.reason !== 'limit-reached',
+  ).length;
+  const deps = (count: number) => (count === 1 ? 'dependency' : 'dependencies');
+
+  const parts: string[] = [];
+  if (failedOrOmitted > 0) {
+    const attemptedTotal = collected + failedOrOmitted;
+    parts.push(
+      `Only ${collected} of ${attemptedTotal} attempted cross-release ${deps(attemptedTotal)} were resolved (${failedOrOmitted} omitted or failed)`,
+    );
+  } else if (capped > 0 && collected > 0) {
+    parts.push(`Collected ${collected} cross-release ${deps(collected)} within the cap`);
+  }
+
+  if (capped > 0) {
+    parts.push(`${capped} additional ${deps(capped)} exceeded the cap`);
+  }
+  if (notRequested > 0) {
+    parts.push(`${notRequested} ${deps(notRequested)} could not be requested`);
+  }
+  if (data.jiraHasMore) {
+    parts.push('more Jira release pages remain uninspected');
+  }
+
+  if (parts.length > 0) {
+    return `${parts.join('; ')}.`;
+  }
+  return 'Teamwork Graph dependency collection is partial; some dependencies could not be resolved.';
+}
+
 function collectUnavailableSources(context: ReleaseContext): UnavailableSourceNote[] {
   const notes: UnavailableSourceNote[] = [];
   const { sources, coverage } = context;
@@ -181,27 +224,48 @@ function collectUnavailableSources(context: ReleaseContext): UnavailableSourceNo
           ? sources.teamworkGraph.state
           : 'unavailable',
       message:
-        'Teamwork Graph is not approved; cross-team dependency and ownership checks could not run.',
+        sources.teamworkGraph.state === 'denied'
+          ? 'Teamwork Graph access was denied for the current user.'
+          : sources.teamworkGraph.state === 'error'
+            ? `Teamwork Graph dependency collection failed (${sources.teamworkGraph.code}).`
+            : sources.teamworkGraph.state === 'unavailable' &&
+                sources.teamworkGraph.reason === 'not-requested'
+              ? 'Teamwork Graph dependencies have not been collected for this release yet.'
+              : 'Teamwork Graph dependencies have not been collected yet; cross-release dependency checks could not run.',
+    });
+  } else if (sources.teamworkGraph.state === 'partial') {
+    notes.push({
+      source: 'teamworkGraph',
+      label: 'Teamwork Graph',
+      state: 'partial',
+      message: teamworkGraphPartialMessage(sources.teamworkGraph.data),
     });
   }
 
   return notes;
 }
 
-/** Runs all available deterministic Jira risk rules over a ReleaseContext. */
+/** Runs all available deterministic Jira, Confluence, and Teamwork Graph risk rules over a ReleaseContext. */
 export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport {
   const blockerReport = evaluateOpenBlockersDetailed(context.issues);
   const criteriaReport = evaluateMissingAcceptanceCriteria(context.issues);
   const staleReport = evaluateStaleRequirements(context);
+  const dependencyReport = evaluateDependencyReadiness(context);
 
   const rawFindings: RiskFinding[] = [
     ...blockerReport.findings.map(blockerToRiskFinding),
     ...criteriaReport.findings,
     ...staleReport.findings,
+    ...dependencyReport.findings,
   ];
   const findings = [...new Map(rawFindings.map((finding) => [finding.id, finding])).values()];
 
   const score = calculateConfidenceScore(findings);
+
+  const teamworkGraphCollected = sourceHasData(context.sources.teamworkGraph);
+  const dependencyIdsHandledByGraph = teamworkGraphCollected
+    ? new Set(dependencyReport.evaluations.map((item) => item.targetIssueId))
+    : new Set<string>();
 
   const notEvaluatedItems: NotEvaluatedItem[] = [];
   for (const evaluation of blockerReport.evaluations) {
@@ -215,6 +279,9 @@ export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport 
   }
   for (const evaluation of blockerReport.linkedEvaluations) {
     if (evaluation.outcome === 'not-evaluated') {
+      if (evaluation.targetIssueId && dependencyIdsHandledByGraph.has(evaluation.targetIssueId)) {
+        continue;
+      }
       const target = evaluation.targetIssueKey ?? evaluation.targetIssueId;
       notEvaluatedItems.push({
         ruleId: 'unresolved-linked-blocker',
@@ -241,6 +308,23 @@ export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport 
           : `Confluence page ${evaluation.pageId}`,
         reason: evaluation.reason,
       });
+    }
+  }
+  if (
+    teamworkGraphCollected ||
+    context.sources.teamworkGraph.state === 'denied' ||
+    context.sources.teamworkGraph.state === 'error'
+  ) {
+    for (const evaluation of dependencyReport.evaluations) {
+      if (evaluation.outcome === 'not-evaluated') {
+        notEvaluatedItems.push({
+          ruleId: DEPENDENCY_READINESS_RULE_ID,
+          scope: evaluation.targetKey
+            ? `${evaluation.targetKey} (${evaluation.targetIssueId})`
+            : `Dependency ${evaluation.targetIssueId}`,
+          reason: evaluation.reason,
+        });
+      }
     }
   }
 
@@ -273,6 +357,13 @@ export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport 
       evaluatedCount: staleReport.evaluatedCount,
       notEvaluatedCount: staleReport.notEvaluatedCount,
       findingCount: staleReport.findings.length,
+    },
+    {
+      ruleId: DEPENDENCY_READINESS_RULE_ID,
+      label: 'Dependency readiness',
+      evaluatedCount: dependencyReport.evaluatedCount,
+      notEvaluatedCount: dependencyReport.notEvaluatedCount,
+      findingCount: dependencyReport.findings.length,
     },
   ];
 

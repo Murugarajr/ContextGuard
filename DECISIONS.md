@@ -139,3 +139,15 @@
 **Alternatives considered:** Per-page risk reports requiring another merge protocol, inferring unresolved from absent resolution, or creating a full scored release report from one rule.
 
 **Consequences:** Only retrieved visible issues are evaluated; incomplete pages and inaccessible work remain outside the report. Exhausting visible pages does not establish release readiness. The shared pure module can be reused by a future backend engine; it is not a new risk-report API or the full planned `RiskFinding` model. Matching linked blockers, other rules, persistence, and scoring remain out of scope. New rule/UI behavior is locally tested only and requires explicit deployment approval.
+
+## 2026-12-07 — Add bounded invoking-user Teamwork Graph dependency readiness
+
+**Context:** Live schema pre-check against `https://contextguard-dev.atlassian.net/gateway/api/graphql/twg` confirmed Teamwork Graph Preview is enabled and Curated Query `jiraWorkItemHierarchy(kinds: [BLOCKED_BY])` exposes Jira work-item blocking status without requiring Persisted Cypher (`customQuery`), user/team/Confluence/goal/PR scopes, external OAuth providers, or Forge Remote. Bitbucket remains deferred.
+
+**Decision:** Add only `read:graph:issue:jira` to `manifest.yml`, implement `src/backend/collectors/teamworkGraph.client.ts` (`api.asUser().requestTeamworkGraph`, operation name `contextguard_dependencyReadiness`) and `TeamworkGraphCollector` (`MAX_JIRA_PAGES_FOR_DEPENDENCIES = 2`, `TEAMWORK_GRAPH_DEPENDENCY_CAP = 10`, `TEAMWORK_GRAPH_MAX_REQUESTS = 15`, `TEAMWORK_GRAPH_PAGE_SIZE = 25`), expose explicit user-triggered `getReleaseDependencies`, evaluate cross-release `dependency-not-ready` findings (`critical`, `−20` deduction in `src/shared/risk/dependencyReadiness.ts`), and render explicit collection/disclosure UI in `App.tsx` and `ContextMap.tsx`.
+
+**Reason:** Server-constructed Jira issue ARIs prevent arbitrary GraphQL/ARI injection, excluding in-release issue IDs avoids double-deducting against `openBlockers` (`−25`), and treating omitted/inaccessible, ambiguous, denied, failed, capped, and unrequested targets as `not-evaluated` prevents false readiness assurance. No Teamwork Graph data is written to Forge KVS snapshots.
+
+**Alternatives considered:** Persisted Cypher (`customQuery`), direct Bitbucket Forge Remote / second app, or broad Teamwork Graph scopes (`read:graph:user`, `read:graph:team`, `read:graph:pull-request`).
+
+**Consequences:** Adding `read:graph:issue:jira` is a permission change requiring explicit user approval to run `forge deploy --environment development` and `forge install --upgrade --environment development` (major version `4.9.0` → `5.0.0`) before live testing on `contextguard-dev.atlassian.net`. Only mocked local Vitest coverage exists until live verification completes.

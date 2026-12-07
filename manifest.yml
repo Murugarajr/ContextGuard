@@ -17,6 +17,7 @@ permissions:
     - read:jira-work
     - read:page:confluence
     - storage:app
+    - read:graph:issue:jira
 app:
   compatibility:
     jira:

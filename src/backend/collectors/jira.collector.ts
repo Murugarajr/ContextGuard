@@ -8,6 +8,7 @@ import type {
 import type { JiraIssueData, JiraReader, JiraVersion, SearchPage } from './jira.types';
 import type { ConfluenceReferenceCandidate } from '../../shared/types/confluence';
 import { MAX_JIRA_PAGES_FOR_CONFLUENCE } from '../../shared/types/confluence';
+import { MAX_JIRA_PAGES_FOR_DEPENDENCIES } from '../../shared/types/dependency';
 import { assertProjectAccess, trustedSiteOrigin } from '../permissions/accessControl';
 import { AppError } from '../utils/errors';
 import { normalizeJiraIssue } from './jira.normalization';
@@ -271,6 +272,13 @@ export class JiraReleaseCollector {
   async snapshotScope(projectId: string, selection: ReleaseSelection) {
     await assertProjectAccess(this.jira, projectId);
     return this.releaseScope(projectId, selection);
+  }
+
+  /** Collects up to MAX_JIRA_PAGES_FOR_DEPENDENCIES pages of release issues after re-validating access. */
+  async releaseIssuesForDependencies(projectId: string, selected: ReleaseSelection) {
+    await assertProjectAccess(this.jira, projectId);
+    const { clause } = await this.releaseScope(projectId, selected);
+    return this.snapshotIssues(projectId, clause, MAX_JIRA_PAGES_FOR_DEPENDENCIES);
   }
 
   /** Collects at most `maxPages` search pages (50 issues each), one Jira request per page.

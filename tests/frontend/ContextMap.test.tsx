@@ -6,6 +6,7 @@ import { ContextMap } from '../../src/frontend/components/ContextMap';
 import {
   assembleReleaseContext,
   toConfluenceSourceResult,
+  toTeamworkGraphSourceResult,
 } from '../../src/shared/context/releaseContext';
 import { blockerContext } from '../fixtures/releaseContext';
 
@@ -201,5 +202,93 @@ describe('grouped release context map', () => {
     expect(within(group).getByText('Pages not requested')).toBeTruthy();
     expect(within(group).queryByText('Not collected due to cap')).toBeNull();
     expect(within(group).getByText(/Page 229702: Not collected \(rate-limited\)/)).toBeTruthy();
+  });
+
+  it('displays collected, omitted/unavailable, capped, and not-requested cross-release dependencies separately', async () => {
+    const openLink = vi.fn();
+    const collectedAt = '2026-12-07T12:00:00.000Z';
+    const teamworkGraph = toTeamworkGraphSourceResult({
+      state: 'completed',
+      collectedAt,
+      totalTargetsDiscovered: 4,
+      fetchedRequests: 2,
+      cappedCount: 1,
+      jiraHasMore: true,
+      dependencyStates: [
+        {
+          state: 'collected',
+          targetIssueId: '901',
+          targetAri: 'ari:cloud:jira:cloud-12345678:issue/901',
+          targetKey: 'PLAT-1',
+          summary: 'Provision billing API',
+          title: 'PLAT-1: Provision billing API',
+          webUrl: 'https://contextguard-dev.atlassian.net/browse/PLAT-1',
+          relationshipBasis: 'BLOCKED_BY',
+          statusName: 'In Progress',
+          statusCategoryKey: 'indeterminate',
+          readiness: 'not-ready',
+          readinessReason: 'missing',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt },
+          ],
+          collectedAt,
+        },
+        {
+          state: 'unavailable',
+          targetIssueId: '902',
+          targetKey: 'SEC-2',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt },
+          ],
+          reason: 'omitted-or-inaccessible',
+          attemptedAt: collectedAt,
+        },
+        {
+          state: 'not-collected',
+          targetIssueId: '903',
+          targetKey: 'OPS-3',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt },
+          ],
+          reason: 'limit-reached',
+        },
+        {
+          state: 'not-collected',
+          targetIssueId: '904',
+          targetKey: 'FIN-4',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt },
+          ],
+          reason: 'rate-limited',
+        },
+      ],
+    });
+
+    render(
+      <ContextMap
+        context={assembleReleaseContext(blockerContext, { teamworkGraph })}
+        openLink={openLink}
+      />,
+    );
+    await userEvent.click(screen.getByText('Release context map'));
+    const group = screen.getByRole('region', { name: 'Graph context group' });
+    await userEvent.click(
+      within(group).getByRole('button', { name: 'Open PLAT-1 from context map' }),
+    );
+    expect(openLink).toHaveBeenCalledWith(
+      'https://contextguard-dev.atlassian.net/browse/PLAT-1',
+      'PLAT-1',
+    );
+    expect(
+      within(group).getByText('Attempted dependencies unavailable, omitted, or failed'),
+    ).toBeTruthy();
+    expect(within(group).getByText(/SEC-2/)).toBeTruthy();
+    expect(within(group).getByText('Dependencies not collected due to cap')).toBeTruthy();
+    expect(within(group).getByText(/OPS-3/)).toBeTruthy();
+    expect(within(group).getByText('Dependencies not requested')).toBeTruthy();
+    expect(within(group).getByText(/FIN-4/)).toBeTruthy();
+    expect(
+      within(group).getByText(/Additional Jira release issues beyond the bounded scan cap/),
+    ).toBeTruthy();
   });
 });

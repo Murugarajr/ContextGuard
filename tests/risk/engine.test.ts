@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   assembleReleaseContext,
   toConfluenceSourceResult,
+  toTeamworkGraphSourceResult,
 } from '../../src/shared/context/releaseContext';
 import { evaluateReleaseRisk } from '../../src/shared/risk/engine';
 import { calculateConfidenceScore } from '../../src/shared/risk/scoring';
@@ -456,4 +457,184 @@ describe('Phase 3 multi-rule risk engine and scoring', () => {
       });
     },
   );
+
+  it('deducts -20 once for cross-release dependency-not-ready, supersedes unresolved linked blocker gap, and avoids double deduction with openBlockers', () => {
+    const at = '2026-12-07T12:00:00.000Z';
+    const issuePay1 = makeIssue(
+      '101',
+      'PAY-1',
+      {
+        issuelinks: [
+          {
+            id: '501',
+            type: { id: '10000', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' },
+            inwardIssue: { id: '102', key: 'PAY-2', fields: { summary: 'In-release blocker' } },
+          },
+          {
+            id: '502',
+            type: { id: '10000', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' },
+            inwardIssue: { id: '901', key: 'EXT-9' },
+          },
+        ],
+        description: docWithAc('Verify refund flow checks gateway readiness and ledger entries.'),
+      },
+      { collectedAt: at },
+    );
+    const issuePay2 = makeIssue(
+      '102',
+      'PAY-2',
+      {
+        issuelinks: [],
+        description: docWithAc('Verify internal blocker rules for release readiness scoring.'),
+      },
+      { collectedAt: at, statusCategory: 'indeterminate', status: 'In Progress' },
+    );
+
+    const teamworkGraph = toTeamworkGraphSourceResult({
+      state: 'completed',
+      collectedAt: at,
+      totalTargetsDiscovered: 1,
+      fetchedRequests: 2,
+      cappedCount: 0,
+      jiraHasMore: false,
+      dependencyStates: [
+        {
+          state: 'collected',
+          targetIssueId: '102',
+          targetAri: 'ari:cloud:jira:cloud-12345678:issue/102',
+          targetKey: 'PAY-2',
+          summary: 'In-release issue',
+          title: 'PAY-2: In-release issue',
+          webUrl: '/browse/PAY-2',
+          relationshipBasis: 'BLOCKED_BY',
+          statusName: 'In Progress',
+          statusCategoryKey: 'indeterminate',
+          readiness: 'not-ready',
+          readinessReason: 'missing',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt: at },
+          ],
+          collectedAt: at,
+        },
+        {
+          state: 'collected',
+          targetIssueId: '901',
+          targetAri: 'ari:cloud:jira:cloud-12345678:issue/901',
+          targetKey: 'EXT-9',
+          summary: 'External service contract',
+          title: 'EXT-9: External service contract',
+          webUrl: 'https://contextguard-dev.atlassian.net/browse/EXT-9',
+          relationshipBasis: 'BLOCKED_BY',
+          statusName: 'To Do',
+          statusCategoryKey: 'new',
+          readiness: 'not-ready',
+          readinessReason: 'missing',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt: at },
+          ],
+          collectedAt: at,
+        },
+      ],
+    });
+
+    const context = assembleReleaseContext(
+      {
+        ...blockerContext,
+        issues: [issuePay1, issuePay2],
+        coverage: { ...blockerContext.coverage, firstCollectedAt: at, lastCollectedAt: at },
+      },
+      { teamworkGraph },
+    );
+    const report = evaluateReleaseRisk(context);
+
+    // 100 - 25 (in-release linked blocker PAY-2 blocks PAY-1) - 20 (external dependency EXT-9 not-ready) = 55
+    expect(report.totalDeductions).toBe(45);
+    expect(report.confidenceScore).toBe(55);
+    expect(report.deductions.map((d) => [d.ruleId, d.amount])).toEqual([
+      ['unresolved-release-blocker', 25],
+      ['dependency-not-ready', 20],
+    ]);
+    // EXT-9 should not remain as a stale unresolved-linked-blocker gap once evaluated by Teamwork Graph
+    expect(report.notEvaluatedItems.filter((item) => item.scope.includes('EXT-9'))).toEqual([]);
+  });
+
+  it('discloses Teamwork Graph partial/denied/error states without fabricating findings', () => {
+    const at = '2026-12-07T12:00:00.000Z';
+    const partial = toTeamworkGraphSourceResult({
+      state: 'completed',
+      collectedAt: at,
+      totalTargetsDiscovered: 3,
+      fetchedRequests: 2,
+      cappedCount: 1,
+      jiraHasMore: true,
+      dependencyStates: [
+        {
+          state: 'collected',
+          targetIssueId: '901',
+          targetAri: 'ari:cloud:jira:cloud-12345678:issue/901',
+          targetKey: 'PLAT-1',
+          summary: 'Ready dep',
+          title: 'PLAT-1: Ready dep',
+          webUrl: '/browse/PLAT-1',
+          relationshipBasis: 'BLOCKED_BY',
+          statusName: 'Done',
+          statusCategoryKey: 'done',
+          readiness: 'ready',
+          readinessReason: 'missing',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt: at },
+          ],
+          collectedAt: at,
+        },
+        {
+          state: 'unavailable',
+          targetIssueId: '902',
+          targetKey: 'SEC-2',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt: at },
+          ],
+          reason: 'omitted-or-inaccessible',
+          attemptedAt: at,
+        },
+        {
+          state: 'not-collected',
+          targetIssueId: '903',
+          targetKey: 'OPS-3',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt: at },
+          ],
+          reason: 'limit-reached',
+        },
+      ],
+    });
+
+    const context = assembleReleaseContext(
+      {
+        ...blockerContext,
+        coverage: { ...blockerContext.coverage, firstCollectedAt: at, lastCollectedAt: at },
+      },
+      { teamworkGraph: partial },
+    );
+    const report = evaluateReleaseRisk(context);
+    expect(report.unavailableSources).toContainEqual({
+      source: 'teamworkGraph',
+      label: 'Teamwork Graph',
+      state: 'partial',
+      message: expect.stringContaining(
+        'Only 1 of 2 attempted cross-release dependencies were resolved (1 omitted or failed); 1 additional dependency exceeded the cap; more Jira release pages remain uninspected.',
+      ),
+    });
+
+    const deniedReport = evaluateReleaseRisk(
+      assembleReleaseContext(blockerContext, {
+        teamworkGraph: { state: 'denied', code: 'access-denied', attemptedAt: at },
+      }),
+    );
+    expect(deniedReport.unavailableSources).toContainEqual({
+      source: 'teamworkGraph',
+      label: 'Teamwork Graph',
+      state: 'denied',
+      message: 'Teamwork Graph access was denied for the current user.',
+    });
+  });
 });

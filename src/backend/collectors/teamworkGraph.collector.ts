@@ -1,0 +1,384 @@
+import {
+  TEAMWORK_GRAPH_DEPENDENCY_CAP,
+  TEAMWORK_GRAPH_MAX_REQUESTS,
+  TEAMWORK_GRAPH_PAGE_SIZE,
+  type AggregatedDependencyState,
+  type DependencySourceIssueRef,
+  type ReleaseDependencyResult,
+  type TeamworkGraphFailureReason,
+} from '../../shared/types/dependency';
+import type { ReleaseIssue } from '../../shared/types/release';
+import type { TeamworkGraphReader } from './teamworkGraph.client';
+
+const CLOUD_ID = /^[a-zA-Z0-9-]{8,128}$/;
+const NUMERIC_ID = /^[1-9]\d{0,19}$/;
+const ISSUE_ARI = /^ari:cloud:jira:[a-zA-Z0-9-]{8,128}:issue\/([1-9]\d{0,19})$/;
+
+const object = (value: unknown): Record<string, unknown> | undefined =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+const text = (value: unknown, max = 500): string | undefined =>
+  typeof value === 'string' && value.trim().length > 0 && value.length <= max
+    ? value.trim()
+    : undefined;
+
+function safeWebUrl(raw: unknown, fallbackKey: string): string {
+  if (typeof raw === 'string' && raw.startsWith('https://')) {
+    try {
+      const parsed = new URL(raw);
+      if (!parsed.username && !parsed.password && parsed.pathname.startsWith('/browse/')) {
+        return raw;
+      }
+    } catch {
+      /* fallback below */
+    }
+  }
+  return `/browse/${encodeURIComponent(fallbackKey)}`;
+}
+
+function validIso(value: unknown): string | undefined {
+  const s = text(value, 64);
+  if (!s || !/^\d{4}-\d{2}-\d{2}T/.test(s) || !Number.isFinite(Date.parse(s))) return undefined;
+  return s;
+}
+
+type CollectedEntry = Extract<AggregatedDependencyState, { state: 'collected' }>;
+
+type ExternalHint = {
+  targetIssueId: string;
+  targetKey?: string;
+  referencedBy: DependencySourceIssueRef[];
+};
+
+function isInwardBlockedByLink(relationship: string, inward: string): boolean {
+  return (
+    relationship.trim().toLowerCase() === 'is blocked by' &&
+    inward.trim().toLowerCase() === 'is blocked by'
+  );
+}
+
+function extractNodeEntry(
+  rawNode: unknown,
+  cloudId: string,
+  sourceRef: DependencySourceIssueRef,
+  collectedAt: string,
+): CollectedEntry | undefined {
+  const node = object(rawNode);
+  if (!node) return undefined;
+  const rawAri = text(node.id, 300);
+  const ariMatch = rawAri ? ISSUE_ARI.exec(rawAri) : null;
+  const rawIssueId = text(node.issueId, 32);
+  const targetIssueId = rawIssueId && NUMERIC_ID.test(rawIssueId) ? rawIssueId : ariMatch?.[1];
+  if (!targetIssueId) return undefined;
+
+  const targetAri = rawAri ?? `ari:cloud:jira:${cloudId}:issue/${targetIssueId}`;
+  const targetKey = text(node.key, 64) ?? `Issue ${targetIssueId}`;
+  const summary = text(node.summary, 300) ?? '';
+  const title = summary ? `${targetKey}: ${summary}` : targetKey;
+  const status = object(node.status);
+  const statusName = text(status?.name, 100);
+  const categoryKey = text(object(status?.statusCategory)?.key, 64)?.toLowerCase();
+  const resolvedAt = validIso(node.resolvedAt);
+
+  let readiness: CollectedEntry['readiness'];
+  let readinessReason: CollectedEntry['readinessReason'] = 'missing';
+  if (categoryKey === 'done') {
+    readiness = 'ready';
+  } else if (categoryKey === 'new' || categoryKey === 'indeterminate') {
+    readiness = 'not-ready';
+  } else {
+    readiness = 'unavailable';
+    readinessReason = categoryKey !== undefined ? 'malformed' : 'missing';
+  }
+
+  return {
+    state: 'collected',
+    targetIssueId,
+    targetAri,
+    targetKey,
+    summary,
+    title,
+    webUrl: safeWebUrl(node.webUrl, targetKey),
+    relationshipBasis: 'BLOCKED_BY',
+    ...(statusName ? { statusName } : {}),
+    ...(categoryKey ? { statusCategoryKey: categoryKey } : {}),
+    ...(resolvedAt ? { resolvedAt } : {}),
+    readiness,
+    readinessReason,
+    referencedBy: [sourceRef],
+    collectedAt,
+  };
+}
+
+function mergeRef(refs: DependencySourceIssueRef[], next: DependencySourceIssueRef) {
+  if (!refs.some((item) => item.issueId === next.issueId)) refs.push(next);
+}
+
+/** Collects bounded cross-release Jira dependencies via invoking-user Teamwork Graph calls. */
+export class TeamworkGraphCollector {
+  constructor(private readonly reader: TeamworkGraphReader) {}
+
+  async collectForRelease(
+    issues: readonly ReleaseIssue[],
+    cloudId: unknown,
+    jiraHasMore: boolean,
+    bounds: { cap?: number; maxRequests?: number } = {},
+  ): Promise<ReleaseDependencyResult> {
+    const attemptedAt = new Date().toISOString();
+    if (typeof cloudId !== 'string' || !CLOUD_ID.test(cloudId)) {
+      return { state: 'cloud-id-unavailable', attemptedAt };
+    }
+
+    const safeCap = Math.max(0, Math.floor(bounds.cap ?? TEAMWORK_GRAPH_DEPENDENCY_CAP));
+    const maxRequests = Math.max(0, Math.floor(bounds.maxRequests ?? TEAMWORK_GRAPH_MAX_REQUESTS));
+    const uniqueIssues = [...new Map(issues.map((issue) => [issue.id, issue])).values()].filter(
+      (issue) => NUMERIC_ID.test(issue.id),
+    );
+    const inReleaseIds = new Set(uniqueIssues.map((issue) => issue.id));
+
+    const externalHints = new Map<string, ExternalHint>();
+    const issueHasExternalHint = new Set<string>();
+    for (const issue of uniqueIssues) {
+      const links = issue.jiraContext?.links;
+      if (!links || links.state === 'unavailable') continue;
+      const ref: DependencySourceIssueRef = {
+        issueId: issue.id,
+        issueKey: issue.key,
+        issueUrl: issue.url,
+        collectedAt: issue.collectedAt,
+      };
+      for (const link of links.items) {
+        if (
+          link.direction !== 'inward' ||
+          !isInwardBlockedByLink(link.relationship, link.type.inward)
+        ) {
+          continue;
+        }
+        if (inReleaseIds.has(link.target.id) || !NUMERIC_ID.test(link.target.id)) continue;
+        issueHasExternalHint.add(issue.id);
+        const existing = externalHints.get(link.target.id);
+        if (existing) {
+          mergeRef(existing.referencedBy, ref);
+        } else {
+          externalHints.set(link.target.id, {
+            targetIssueId: link.target.id,
+            targetKey: link.target.key,
+            referencedBy: [ref],
+          });
+        }
+      }
+    }
+
+    // Prioritize issues carrying outside-release blocking links so the request budget inspects them first.
+    const prioritizedIssues = [
+      ...uniqueIssues.filter((issue) => issueHasExternalHint.has(issue.id)),
+      ...uniqueIssues.filter((issue) => !issueHasExternalHint.has(issue.id)),
+    ];
+
+    const collected = new Map<string, CollectedEntry>();
+    const overflowTargets = new Map<
+      string,
+      { targetIssueId: string; targetKey?: string; referencedBy: DependencySourceIssueRef[] }
+    >();
+    const queriedIssues = new Set<string>();
+    const failedBySourceIssue = new Map<
+      string,
+      { state: 'unavailable' | 'denied' | 'failed'; reason: TeamworkGraphFailureReason; at: string }
+    >();
+    let fetchedRequests = 0;
+    let fatalStop:
+      | { state: 'unavailable' | 'denied' | 'failed'; reason: TeamworkGraphFailureReason }
+      | undefined;
+    let anySuccess = false;
+    let lastError:
+      | { state: 'unavailable' | 'denied' | 'failed'; reason: TeamworkGraphFailureReason }
+      | undefined;
+
+    for (const issue of prioritizedIssues) {
+      if (fetchedRequests >= maxRequests || fatalStop || collected.size >= safeCap) break;
+      const issueRef: DependencySourceIssueRef = {
+        issueId: issue.id,
+        issueKey: issue.key,
+        issueUrl: issue.url,
+        collectedAt: issue.collectedAt,
+      };
+      const issueAri = `ari:cloud:jira:${cloudId}:issue/${issue.id}`;
+      let cursor: string | undefined;
+      const seenCursors = new Set<string>();
+      let hasNextPage = false;
+
+      do {
+        if (fetchedRequests >= maxRequests || collected.size >= safeCap) break;
+        fetchedRequests++;
+        const read = await this.reader.queryHierarchy({
+          issueAri,
+          first: TEAMWORK_GRAPH_PAGE_SIZE,
+          after: cursor,
+        });
+
+        if (read.state !== 'available') {
+          lastError = { state: read.state, reason: read.reason };
+          failedBySourceIssue.set(issue.id, {
+            state: read.state,
+            reason: read.reason,
+            at: read.attemptedAt,
+          });
+          if (
+            read.reason === 'authentication-required' ||
+            read.reason === 'access-denied' ||
+            read.reason === 'rate-limited' ||
+            read.reason === 'request-not-allowed'
+          ) {
+            fatalStop = { state: read.state, reason: read.reason };
+          }
+          break;
+        }
+
+        const hierarchy = object(object(read.data)?.jiraWorkItemHierarchy);
+        const edges = hierarchy?.edges;
+        if (!hierarchy || !Array.isArray(edges)) {
+          lastError = { state: 'failed', reason: 'malformed' };
+          failedBySourceIssue.set(issue.id, {
+            state: 'failed',
+            reason: 'malformed',
+            at: read.collectedAt,
+          });
+          break;
+        }
+
+        anySuccess = true;
+        queriedIssues.add(issue.id);
+
+        for (const rawEdge of edges) {
+          const entry = extractNodeEntry(
+            object(rawEdge)?.node,
+            cloudId,
+            issueRef,
+            read.collectedAt,
+          );
+          if (!entry || inReleaseIds.has(entry.targetIssueId)) continue;
+
+          const existing = collected.get(entry.targetIssueId);
+          if (existing) {
+            mergeRef(existing.referencedBy, issueRef);
+          } else if (collected.size < safeCap) {
+            collected.set(entry.targetIssueId, entry);
+          } else {
+            const over = overflowTargets.get(entry.targetIssueId);
+            if (over) mergeRef(over.referencedBy, issueRef);
+            else {
+              overflowTargets.set(entry.targetIssueId, {
+                targetIssueId: entry.targetIssueId,
+                targetKey: entry.targetKey,
+                referencedBy: [issueRef],
+              });
+            }
+          }
+        }
+
+        const pageInfo = object(hierarchy.pageInfo);
+        const nextCursor =
+          pageInfo?.hasNextPage === true ? text(pageInfo.endCursor, 4096) : undefined;
+        hasNextPage = Boolean(nextCursor && !seenCursors.has(nextCursor));
+        if (nextCursor) {
+          seenCursors.add(nextCursor);
+          cursor = nextCursor;
+        } else {
+          cursor = undefined;
+        }
+      } while (hasNextPage && fetchedRequests < maxRequests && collected.size < safeCap);
+    }
+
+    const dependencyStates: AggregatedDependencyState[] = [...collected.values()];
+    const cappedEntries: Extract<AggregatedDependencyState, { state: 'not-collected' }>[] = [];
+    const notRequestedEntries: Extract<AggregatedDependencyState, { state: 'not-collected' }>[] =
+      [];
+    const failedOrOmittedEntries: Extract<
+      AggregatedDependencyState,
+      { state: 'unavailable' | 'denied' | 'failed' }
+    >[] = [];
+
+    for (const overflow of overflowTargets.values()) {
+      const hint = externalHints.get(overflow.targetIssueId);
+      const refs = [...overflow.referencedBy];
+      if (hint) {
+        for (const ref of hint.referencedBy) mergeRef(refs, ref);
+      }
+      cappedEntries.push({
+        state: 'not-collected',
+        targetIssueId: overflow.targetIssueId,
+        targetKey: overflow.targetKey ?? hint?.targetKey,
+        referencedBy: refs,
+        reason: 'limit-reached',
+      });
+    }
+
+    for (const hint of externalHints.values()) {
+      if (collected.has(hint.targetIssueId) || overflowTargets.has(hint.targetIssueId)) continue;
+
+      const allSourcesQueried = hint.referencedBy.every((ref) => queriedIssues.has(ref.issueId));
+      const failedSource = hint.referencedBy
+        .map((ref) => failedBySourceIssue.get(ref.issueId))
+        .find((entry) => entry !== undefined);
+
+      if (allSourcesQueried) {
+        failedOrOmittedEntries.push({
+          state: 'unavailable',
+          targetIssueId: hint.targetIssueId,
+          targetKey: hint.targetKey,
+          referencedBy: hint.referencedBy,
+          reason: 'omitted-or-inaccessible',
+          attemptedAt,
+        });
+      } else if (failedSource) {
+        failedOrOmittedEntries.push({
+          state: failedSource.state,
+          targetIssueId: hint.targetIssueId,
+          targetKey: hint.targetKey,
+          referencedBy: hint.referencedBy,
+          reason: failedSource.reason,
+          attemptedAt: failedSource.at,
+        });
+      } else if (
+        fatalStop &&
+        (fatalStop.reason === 'authentication-required' ||
+          fatalStop.reason === 'access-denied' ||
+          fatalStop.reason === 'rate-limited')
+      ) {
+        notRequestedEntries.push({
+          state: 'not-collected',
+          targetIssueId: hint.targetIssueId,
+          targetKey: hint.targetKey,
+          referencedBy: hint.referencedBy,
+          reason: fatalStop.reason,
+        });
+      } else {
+        cappedEntries.push({
+          state: 'not-collected',
+          targetIssueId: hint.targetIssueId,
+          targetKey: hint.targetKey,
+          referencedBy: hint.referencedBy,
+          reason: 'limit-reached',
+        });
+      }
+    }
+
+    dependencyStates.push(...failedOrOmittedEntries, ...cappedEntries, ...notRequestedEntries);
+
+    const fatalFailure =
+      !anySuccess && (fatalStop ?? lastError) ? (fatalStop ?? lastError) : undefined;
+
+    return {
+      state: 'completed',
+      collectedAt: new Date().toISOString(),
+      totalTargetsDiscovered: dependencyStates.length,
+      fetchedRequests,
+      cappedCount: cappedEntries.length,
+      dependencyStates,
+      jiraHasMore,
+      ...(fatalFailure ? { fatalFailure } : {}),
+    };
+  }
+}

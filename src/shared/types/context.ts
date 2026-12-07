@@ -1,6 +1,7 @@
 import type { ReleaseIssue, ReleaseIssuesPage, ContextField } from './release';
 import type { ConfluencePage, DecisionRecord, RequirementPage } from './decision';
 import type { AggregatedConfluencePageState } from './confluence';
+import type { AggregatedDependencyState } from './dependency';
 import type { EvidenceLink } from './evidence';
 
 export type JiraIssue = ReleaseIssue;
@@ -80,6 +81,10 @@ export type GraphContext = {
   teams: Team[];
   dependencies: Dependency[];
   relationships: ContextRelationship[];
+  dependencyStates?: AggregatedDependencyState[];
+  fetchedRequests?: number;
+  cappedCount?: number;
+  jiraHasMore?: boolean;
 };
 export type ContextSources = {
   jira: SourceResult<ReleaseIssuesPage>;

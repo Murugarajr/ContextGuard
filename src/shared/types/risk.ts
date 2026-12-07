@@ -110,6 +110,22 @@ export type StaleRequirementReport = {
   notEvaluatedCount: number;
 };
 
+export type DependencyReadinessEvaluation = {
+  targetIssueId: string;
+  targetKey?: string;
+} & (
+  | { outcome: 'match'; finding: RiskFinding }
+  | { outcome: 'no-match' }
+  | { outcome: 'not-evaluated'; reason: string }
+);
+
+export type DependencyReadinessReport = {
+  evaluations: DependencyReadinessEvaluation[];
+  findings: RiskFinding[];
+  evaluatedCount: number;
+  notEvaluatedCount: number;
+};
+
 export type RiskDeduction = {
   findingId: string;
   ruleId: string;

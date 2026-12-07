@@ -1,0 +1,81 @@
+export const TEAMWORK_GRAPH_DEPENDENCY_CAP = 10;
+export const TEAMWORK_GRAPH_MAX_REQUESTS = 15;
+export const TEAMWORK_GRAPH_PAGE_SIZE = 25;
+export const MAX_JIRA_PAGES_FOR_DEPENDENCIES = 2;
+
+export type TeamworkGraphFailureReason =
+  | 'cloud-id-unavailable'
+  | 'authentication-required'
+  | 'access-denied'
+  | 'rate-limited'
+  | 'request-not-allowed'
+  | 'upstream-error'
+  | 'graphql-error'
+  | 'response-limit'
+  | 'malformed';
+
+export type TeamworkGraphFailure = {
+  state: 'unavailable' | 'denied' | 'failed';
+  reason: TeamworkGraphFailureReason;
+  attemptedAt: string;
+};
+
+export type DependencySourceIssueRef = {
+  issueId: string;
+  issueKey: string;
+  issueUrl: string;
+  collectedAt: string;
+};
+
+export type AggregatedDependencyState =
+  | {
+      state: 'collected';
+      targetIssueId: string;
+      targetAri: string;
+      targetKey: string;
+      summary: string;
+      title: string;
+      webUrl: string;
+      relationshipBasis: 'BLOCKED_BY';
+      statusName?: string;
+      statusCategoryKey?: string;
+      resolvedAt?: string;
+      readiness: 'ready' | 'not-ready' | 'unavailable';
+      readinessReason: 'missing' | 'malformed';
+      referencedBy: DependencySourceIssueRef[];
+      collectedAt: string;
+    }
+  | {
+      state: 'not-collected';
+      targetIssueId: string;
+      targetKey?: string;
+      referencedBy: DependencySourceIssueRef[];
+      reason: 'limit-reached' | 'authentication-required' | 'access-denied' | 'rate-limited';
+    }
+  | {
+      state: 'unavailable' | 'denied' | 'failed';
+      targetIssueId: string;
+      targetKey?: string;
+      referencedBy: DependencySourceIssueRef[];
+      reason: TeamworkGraphFailureReason | 'omitted-or-inaccessible';
+      attemptedAt: string;
+    };
+
+export type ReleaseDependencyResult =
+  | {
+      state: 'cloud-id-unavailable';
+      attemptedAt: string;
+    }
+  | {
+      state: 'completed';
+      collectedAt: string;
+      totalTargetsDiscovered: number;
+      fetchedRequests: number;
+      cappedCount: number;
+      dependencyStates: AggregatedDependencyState[];
+      jiraHasMore: boolean;
+      fatalFailure?: {
+        state: 'unavailable' | 'denied' | 'failed';
+        reason: TeamworkGraphFailureReason;
+      };
+    };
