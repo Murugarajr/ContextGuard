@@ -5,6 +5,7 @@ import {
   type AggregatedDependencyState,
   type DependencySourceIssueRef,
   type ReleaseDependencyResult,
+  type SourceIssueFailure,
   type TeamworkGraphFailureReason,
 } from '../../shared/types/dependency';
 import type { ReleaseIssue } from '../../shared/types/release';
@@ -183,10 +184,9 @@ export class TeamworkGraphCollector {
       { targetIssueId: string; targetKey?: string; referencedBy: DependencySourceIssueRef[] }
     >();
     const queriedIssues = new Set<string>();
-    const failedBySourceIssue = new Map<
-      string,
-      { state: 'unavailable' | 'denied' | 'failed'; reason: TeamworkGraphFailureReason; at: string }
-    >();
+    const sourceHadPartialErrors = new Set<string>();
+    let partialErrorCount = 0;
+    const failedBySourceIssue = new Map<string, SourceIssueFailure>();
     let fetchedRequests = 0;
     let fatalStop:
       | { state: 'unavailable' | 'denied' | 'failed'; reason: TeamworkGraphFailureReason }
@@ -221,9 +221,12 @@ export class TeamworkGraphCollector {
         if (read.state !== 'available') {
           lastError = { state: read.state, reason: read.reason };
           failedBySourceIssue.set(issue.id, {
+            issueId: issue.id,
+            issueKey: issue.key,
+            issueUrl: issue.url,
             state: read.state,
             reason: read.reason,
-            at: read.attemptedAt,
+            attemptedAt: read.attemptedAt,
           });
           if (
             read.reason === 'authentication-required' ||
@@ -241,15 +244,22 @@ export class TeamworkGraphCollector {
         if (!hierarchy || !Array.isArray(edges)) {
           lastError = { state: 'failed', reason: 'malformed' };
           failedBySourceIssue.set(issue.id, {
+            issueId: issue.id,
+            issueKey: issue.key,
+            issueUrl: issue.url,
             state: 'failed',
             reason: 'malformed',
-            at: read.collectedAt,
+            attemptedAt: read.collectedAt,
           });
           break;
         }
 
         anySuccess = true;
         queriedIssues.add(issue.id);
+        if ((read.partialErrors ?? 0) > 0) {
+          partialErrorCount += read.partialErrors ?? 0;
+          sourceHadPartialErrors.add(issue.id);
+        }
 
         for (const rawEdge of edges) {
           const entry = extractNodeEntry(
@@ -315,15 +325,22 @@ export class TeamworkGraphCollector {
       });
     }
 
+    let remainingCap = Math.max(0, safeCap - collected.size - overflowTargets.size);
+
     for (const hint of externalHints.values()) {
       if (collected.has(hint.targetIssueId) || overflowTargets.has(hint.targetIssueId)) continue;
 
-      const allSourcesQueried = hint.referencedBy.every((ref) => queriedIssues.has(ref.issueId));
+      const allSourcesQueriedCleanly = hint.referencedBy.every(
+        (ref) => queriedIssues.has(ref.issueId) && !sourceHadPartialErrors.has(ref.issueId),
+      );
+      const hasPartialErrorSource = hint.referencedBy.some((ref) =>
+        sourceHadPartialErrors.has(ref.issueId),
+      );
       const failedSource = hint.referencedBy
         .map((ref) => failedBySourceIssue.get(ref.issueId))
         .find((entry) => entry !== undefined);
 
-      if (allSourcesQueried) {
+      if (allSourcesQueriedCleanly) {
         failedOrOmittedEntries.push({
           state: 'unavailable',
           targetIssueId: hint.targetIssueId,
@@ -332,15 +349,56 @@ export class TeamworkGraphCollector {
           reason: 'omitted-or-inaccessible',
           attemptedAt,
         });
+      } else if (hasPartialErrorSource) {
+        if (remainingCap > 0) {
+          remainingCap--;
+          failedOrOmittedEntries.push({
+            state: 'failed',
+            targetIssueId: hint.targetIssueId,
+            targetKey: hint.targetKey,
+            referencedBy: hint.referencedBy,
+            reason: 'graphql-error',
+            attemptedAt,
+          });
+        } else {
+          cappedEntries.push({
+            state: 'not-collected',
+            targetIssueId: hint.targetIssueId,
+            targetKey: hint.targetKey,
+            referencedBy: hint.referencedBy,
+            reason: 'limit-reached',
+          });
+        }
       } else if (failedSource) {
-        failedOrOmittedEntries.push({
-          state: failedSource.state,
-          targetIssueId: hint.targetIssueId,
-          targetKey: hint.targetKey,
-          referencedBy: hint.referencedBy,
-          reason: failedSource.reason,
-          attemptedAt: failedSource.at,
-        });
+        if (remainingCap > 0) {
+          remainingCap--;
+          const mappedReason =
+            failedSource.reason === 'access-denied'
+              ? 'access-denied'
+              : failedSource.reason === 'authentication-required'
+                ? 'authentication-required'
+                : failedSource.reason === 'rate-limited'
+                  ? 'rate-limited'
+                  : 'source-query-failed';
+          notRequestedEntries.push({
+            state: 'not-collected',
+            targetIssueId: hint.targetIssueId,
+            targetKey: hint.targetKey,
+            referencedBy: hint.referencedBy,
+            reason: mappedReason,
+            ...(mappedReason === 'source-query-failed'
+              ? { sourceFailureReason: failedSource.reason }
+              : {}),
+          });
+        } else {
+          cappedEntries.push({
+            state: 'not-collected',
+            targetIssueId: hint.targetIssueId,
+            targetKey: hint.targetKey,
+            referencedBy: hint.referencedBy,
+            reason: 'limit-reached',
+          });
+        }
       } else if (
         fatalStop &&
         (fatalStop.reason === 'authentication-required' ||
@@ -367,6 +425,7 @@ export class TeamworkGraphCollector {
 
     dependencyStates.push(...failedOrOmittedEntries, ...cappedEntries, ...notRequestedEntries);
 
+    const sourceFailures = [...failedBySourceIssue.values()];
     const fatalFailure =
       !anySuccess && (fatalStop ?? lastError) ? (fatalStop ?? lastError) : undefined;
 
@@ -378,6 +437,8 @@ export class TeamworkGraphCollector {
       cappedCount: cappedEntries.length,
       dependencyStates,
       jiraHasMore,
+      ...(sourceFailures.length > 0 ? { sourceFailures } : {}),
+      ...(partialErrorCount > 0 ? { partialErrorCount } : {}),
       ...(fatalFailure ? { fatalFailure } : {}),
     };
   }

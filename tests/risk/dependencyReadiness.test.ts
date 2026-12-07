@@ -241,4 +241,52 @@ describe('dependencyReadiness deterministic rule', () => {
       outcome: 'not-evaluated',
     });
   });
+
+  it('keeps source-query-failed hinted items as not-evaluated without falsely deducting', () => {
+    const teamworkGraph = toTeamworkGraphSourceResult({
+      state: 'completed',
+      collectedAt,
+      totalTargetsDiscovered: 1,
+      fetchedRequests: 2,
+      cappedCount: 0,
+      jiraHasMore: false,
+      sourceFailures: [
+        {
+          issueId: '101',
+          issueKey: 'PAY-1',
+          issueUrl: '/browse/PAY-1',
+          state: 'failed',
+          reason: 'graphql-error',
+          attemptedAt: collectedAt,
+        },
+      ],
+      dependencyStates: [
+        {
+          state: 'not-collected',
+          targetIssueId: '901',
+          targetKey: 'PLAT-9',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt },
+          ],
+          reason: 'source-query-failed',
+          sourceFailureReason: 'graphql-error',
+        },
+      ],
+    });
+
+    const context = assembleReleaseContext(
+      { ...blockerContext, issues: [issueWithExternalLink()] },
+      { teamworkGraph },
+    );
+    const report = evaluateDependencyReadiness(context);
+    expect(report.findings).toEqual([]);
+    expect(report.evaluatedCount).toBe(0);
+    expect(report.notEvaluatedCount).toBe(1);
+    expect(report.evaluations[0]).toMatchObject({
+      targetIssueId: '901',
+      targetKey: 'PLAT-9',
+      outcome: 'not-evaluated',
+      reason: expect.stringContaining('PAY-1 failed Teamwork Graph query (graphql-error)'),
+    });
+  });
 });

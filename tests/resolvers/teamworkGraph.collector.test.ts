@@ -270,4 +270,107 @@ describe('TeamworkGraphCollector bounded collection', () => {
       code: 'cloud-id-unavailable',
     });
   });
+
+  it('groups source query failures without 1-to-N failed-target fan-out and preserves cap accounting', async () => {
+    const hints12 = Array.from({ length: TEAMWORK_GRAPH_DEPENDENCY_CAP + 2 }, (_, idx) => ({
+      id: String(900 + idx),
+      key: `EXT-${idx + 1}`,
+    }));
+    const reader: TeamworkGraphReader = {
+      queryHierarchy: vi
+        .fn()
+        .mockResolvedValueOnce({
+          state: 'failed',
+          reason: 'graphql-error',
+          attemptedAt: collectedAt,
+        })
+        .mockResolvedValueOnce({
+          state: 'available',
+          collectedAt,
+          data: { jiraWorkItemHierarchy: { pageInfo: { hasNextPage: false }, edges: [] } },
+        }),
+    };
+
+    const result = await new TeamworkGraphCollector(reader).collectForRelease(
+      [makeIssue('101', 'PAY-122', hints12), makeIssue('102', 'PAY-123')],
+      cloudId,
+      false,
+    );
+    expect(result.state).toBe('completed');
+    if (result.state !== 'completed') return;
+
+    expect(result.sourceFailures).toEqual([
+      expect.objectContaining({
+        issueId: '101',
+        issueKey: 'PAY-122',
+        state: 'failed',
+        reason: 'graphql-error',
+      }),
+    ]);
+    expect(result.cappedCount).toBe(2);
+    expect(result.dependencyStates.filter((entry) => entry.state === 'failed')).toHaveLength(0);
+    expect(
+      result.dependencyStates.filter(
+        (entry) => entry.state === 'not-collected' && entry.reason === 'source-query-failed',
+      ),
+    ).toHaveLength(TEAMWORK_GRAPH_DEPENDENCY_CAP);
+    expect(
+      result.dependencyStates.filter(
+        (entry) => entry.state === 'not-collected' && entry.reason === 'limit-reached',
+      ),
+    ).toHaveLength(2);
+
+    const source = toTeamworkGraphSourceResult(result);
+    expect(source.state).toBe('partial');
+  });
+
+  it('isolates field-level partial GraphQL errors by keeping valid edge nodes and marking missing hinted sibling failed', async () => {
+    const reader: TeamworkGraphReader = {
+      queryHierarchy: vi.fn().mockResolvedValue({
+        state: 'available',
+        collectedAt,
+        partialErrors: 1,
+        data: {
+          jiraWorkItemHierarchy: {
+            pageInfo: { hasNextPage: false },
+            edges: [makeNode('901', 'PLAT-1', 'indeterminate', 'In Progress'), null],
+          },
+        },
+      }),
+    };
+
+    const result = await new TeamworkGraphCollector(reader).collectForRelease(
+      [
+        makeIssue('101', 'PAY-1', [
+          { id: '901', key: 'PLAT-1' },
+          { id: '902', key: 'SEC-2' },
+        ]),
+      ],
+      cloudId,
+      false,
+    );
+
+    expect(result.state).toBe('completed');
+    if (result.state !== 'completed') return;
+    expect(result.partialErrorCount).toBe(1);
+    expect(result.dependencyStates).toContainEqual(
+      expect.objectContaining({
+        state: 'collected',
+        targetIssueId: '901',
+        targetKey: 'PLAT-1',
+        readiness: 'not-ready',
+      }),
+    );
+    expect(result.dependencyStates).toContainEqual(
+      expect.objectContaining({
+        state: 'failed',
+        targetIssueId: '902',
+        targetKey: 'SEC-2',
+        reason: 'graphql-error',
+      }),
+    );
+
+    const source = toTeamworkGraphSourceResult(result);
+    expect(source.state).toBe('partial');
+  });
 });

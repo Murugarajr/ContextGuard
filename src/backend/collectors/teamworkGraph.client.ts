@@ -11,7 +11,6 @@ export const DEPENDENCY_READINESS_QUERY = `query ${DEPENDENCY_READINESS_OPERATIO
       endCursor
     }
     edges {
-      cursor
       node {
         __typename
         ... on JiraWorkItem {
@@ -35,7 +34,8 @@ export const DEPENDENCY_READINESS_QUERY = `query ${DEPENDENCY_READINESS_OPERATIO
 }`;
 
 export type TeamworkGraphRead =
-  TeamworkGraphFailure | { state: 'available'; data: unknown; collectedAt: string };
+  | TeamworkGraphFailure
+  | { state: 'available'; data: unknown; collectedAt: string; partialErrors?: number };
 
 export interface TeamworkGraphReader {
   queryHierarchy(input: {
@@ -46,6 +46,84 @@ export interface TeamworkGraphReader {
 }
 
 const JIRA_ISSUE_ARI = /^ari:cloud:jira:[a-zA-Z0-9-]{8,128}:issue\/[1-9]\d{0,19}$/;
+const SAFE_TOKEN = /^[A-Za-z0-9_.:-]{1,64}$/;
+const MAX_DIAGNOSTIC_ERRORS = 5;
+const MAX_PATH_SEGMENTS = 16;
+
+type SanitizedGraphqlError = {
+  path?: Array<string | number>;
+  classification?: string;
+  code?: string;
+  errorType?: string;
+  errorSource?: string;
+  statusCode?: number;
+};
+
+const safeToken = (value: unknown): string | undefined =>
+  typeof value === 'string' && SAFE_TOKEN.test(value.trim()) ? value.trim() : undefined;
+
+const safeObject = (value: unknown): Record<string, unknown> | undefined =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+
+/**
+ * Extracts only structural paths and non-sensitive extension codes from GraphQL errors.
+ * Never logs free-text error messages, issue summaries, user identities, tokens, or payloads.
+ */
+function sanitizeGraphqlErrors(rawErrors: readonly unknown[]): SanitizedGraphqlError[] {
+  const sanitized: SanitizedGraphqlError[] = [];
+  for (const item of rawErrors.slice(0, MAX_DIAGNOSTIC_ERRORS)) {
+    const err = safeObject(item);
+    if (!err) continue;
+    const entry: SanitizedGraphqlError = {};
+
+    if (Array.isArray(err.path)) {
+      const path: Array<string | number> = [];
+      for (const segment of err.path.slice(0, MAX_PATH_SEGMENTS)) {
+        if (typeof segment === 'number' && Number.isSafeInteger(segment) && segment >= 0) {
+          path.push(segment);
+        } else {
+          const token = safeToken(segment);
+          if (token) path.push(token);
+        }
+      }
+      if (path.length > 0) entry.path = path;
+    }
+
+    const extensions = safeObject(err.extensions);
+    if (extensions) {
+      const classification = safeToken(extensions.classification);
+      const code = safeToken(extensions.code);
+      const errorType = safeToken(extensions.errorType);
+      const errorSource = safeToken(extensions.errorSource);
+      if (classification) entry.classification = classification;
+      if (code) entry.code = code;
+      if (errorType) entry.errorType = errorType;
+      if (errorSource) entry.errorSource = errorSource;
+      if (
+        typeof extensions.statusCode === 'number' &&
+        Number.isSafeInteger(extensions.statusCode)
+      ) {
+        entry.statusCode = extensions.statusCode;
+      }
+    }
+
+    sanitized.push(entry);
+  }
+  return sanitized;
+}
+
+function hasUsableHierarchyData(data: unknown): boolean {
+  const root = safeObject(data);
+  const hierarchy = safeObject(root?.jiraWorkItemHierarchy);
+  if (!hierarchy || !Array.isArray(hierarchy.edges)) return false;
+  return hierarchy.edges.some((rawEdge) => Boolean(safeObject(safeObject(rawEdge)?.node)));
+}
+
+const logDiagnostic = (payload: Record<string, unknown>) => {
+  console.error(JSON.stringify(payload));
+};
 
 const failure = (
   state: TeamworkGraphFailure['state'],
@@ -82,46 +160,96 @@ export const teamworkGraphReader: TeamworkGraphReader = {
           DEPENDENCY_READINESS_OPERATION_NAME,
         );
       if (!response.ok) {
-        if (response.status === 401) return failure('unavailable', 'authentication-required');
-        if (response.status === 403) return failure('denied', 'access-denied');
-        if (response.status === 429) return failure('unavailable', 'rate-limited');
-        return failure('failed', 'upstream-error');
+        const mapped =
+          response.status === 401
+            ? failure('unavailable', 'authentication-required')
+            : response.status === 403
+              ? failure('denied', 'access-denied')
+              : response.status === 429
+                ? failure('unavailable', 'rate-limited')
+                : failure('failed', 'upstream-error');
+        logDiagnostic({
+          event: 'teamwork_graph_http_error',
+          operation: DEPENDENCY_READINESS_OPERATION_NAME,
+          status: response.status,
+          reason: mapped.reason,
+        });
+        return mapped;
       }
 
       const text = await response.text();
-      if (text.length > 1_000_000) return failure('failed', 'response-limit');
+      if (text.length > 1_000_000) {
+        logDiagnostic({
+          event: 'teamwork_graph_response_error',
+          operation: DEPENDENCY_READINESS_OPERATION_NAME,
+          reason: 'response-limit',
+        });
+        return failure('failed', 'response-limit');
+      }
+
       let parsed: unknown;
       try {
         parsed = JSON.parse(text);
       } catch {
+        logDiagnostic({
+          event: 'teamwork_graph_response_error',
+          operation: DEPENDENCY_READINESS_OPERATION_NAME,
+          reason: 'malformed',
+        });
         return failure('failed', 'malformed');
       }
 
-      if (
-        !parsed ||
-        typeof parsed !== 'object' ||
-        Array.isArray(parsed) ||
-        ('errors' in parsed &&
-          Array.isArray((parsed as { errors?: unknown }).errors) &&
-          (parsed as { errors: unknown[] }).errors.length > 0)
-      ) {
-        return failure('failed', 'graphql-error');
+      const parsedObj = safeObject(parsed);
+      const data = safeObject(parsedObj?.data);
+      const rawErrors = Array.isArray(parsedObj?.errors) ? parsedObj.errors : [];
+
+      if (rawErrors.length > 0) {
+        const usableData = hasUsableHierarchyData(data);
+        logDiagnostic({
+          event: 'teamwork_graph_graphql_error',
+          operation: DEPENDENCY_READINESS_OPERATION_NAME,
+          status: response.status,
+          errorCount: rawErrors.length,
+          hasUsableData: usableData,
+          errors: sanitizeGraphqlErrors(rawErrors),
+        });
+        if (!usableData || !data) {
+          return failure('failed', 'graphql-error');
+        }
+        return {
+          state: 'available',
+          data,
+          collectedAt: new Date().toISOString(),
+          partialErrors: rawErrors.length,
+        };
       }
 
-      const data = (parsed as { data?: unknown }).data;
-      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      if (!data) {
+        logDiagnostic({
+          event: 'teamwork_graph_response_error',
+          operation: DEPENDENCY_READINESS_OPERATION_NAME,
+          reason: 'malformed',
+        });
         return failure('failed', 'malformed');
       }
 
       return { state: 'available', data, collectedAt: new Date().toISOString() };
     } catch (error) {
-      if (error instanceof Error && error.name === 'NEEDS_AUTHENTICATION_ERR') {
-        return failure('unavailable', 'authentication-required');
-      }
-      if (error instanceof Error && error.name === 'REQUEST_EGRESS_ALLOWLIST_ERR') {
-        return failure('unavailable', 'request-not-allowed');
-      }
-      return failure('failed', 'upstream-error');
+      const reason =
+        error instanceof Error && error.name === 'NEEDS_AUTHENTICATION_ERR'
+          ? 'authentication-required'
+          : error instanceof Error && error.name === 'REQUEST_EGRESS_ALLOWLIST_ERR'
+            ? 'request-not-allowed'
+            : 'upstream-error';
+      logDiagnostic({
+        event: 'teamwork_graph_sdk_error',
+        operation: DEPENDENCY_READINESS_OPERATION_NAME,
+        errorName: safeToken(error instanceof Error ? error.name : undefined) ?? 'Error',
+        reason,
+      });
+      return reason === 'upstream-error'
+        ? failure('failed', reason)
+        : failure('unavailable', reason);
     }
   },
 };

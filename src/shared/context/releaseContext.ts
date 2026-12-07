@@ -142,7 +142,10 @@ export function toTeamworkGraphSourceResult(
 
   const dependencies: GraphContext['dependencies'] = [];
   const relationships: ContextRelationship[] = [];
-  let hasUnavailableOrFailed = Boolean(result.fatalFailure);
+  let hasUnavailableOrFailed =
+    Boolean(result.fatalFailure) ||
+    (result.sourceFailures?.length ?? 0) > 0 ||
+    (result.partialErrorCount ?? 0) > 0;
   let allDenied = result.dependencyStates.length > 0;
   let firstErrorCode: string | undefined;
 
@@ -231,6 +234,8 @@ export function toTeamworkGraphSourceResult(
       fetchedRequests: result.fetchedRequests,
       cappedCount: result.cappedCount,
       jiraHasMore: result.jiraHasMore,
+      ...(result.sourceFailures?.length ? { sourceFailures: result.sourceFailures } : {}),
+      ...(result.partialErrorCount ? { partialErrorCount: result.partialErrorCount } : {}),
     },
     collectedAt: result.collectedAt,
     coverage: {

@@ -27,6 +27,15 @@ export type DependencySourceIssueRef = {
   collectedAt: string;
 };
 
+export type SourceIssueFailure = {
+  issueId: string;
+  issueKey: string;
+  issueUrl: string;
+  state: 'unavailable' | 'denied' | 'failed';
+  reason: TeamworkGraphFailureReason;
+  attemptedAt: string;
+};
+
 export type AggregatedDependencyState =
   | {
       state: 'collected';
@@ -50,7 +59,13 @@ export type AggregatedDependencyState =
       targetIssueId: string;
       targetKey?: string;
       referencedBy: DependencySourceIssueRef[];
-      reason: 'limit-reached' | 'authentication-required' | 'access-denied' | 'rate-limited';
+      reason:
+        | 'limit-reached'
+        | 'authentication-required'
+        | 'access-denied'
+        | 'rate-limited'
+        | 'source-query-failed';
+      sourceFailureReason?: TeamworkGraphFailureReason;
     }
   | {
       state: 'unavailable' | 'denied' | 'failed';
@@ -74,6 +89,8 @@ export type ReleaseDependencyResult =
       cappedCount: number;
       dependencyStates: AggregatedDependencyState[];
       jiraHasMore: boolean;
+      sourceFailures?: SourceIssueFailure[];
+      partialErrorCount?: number;
       fatalFailure?: {
         state: 'unavailable' | 'denied' | 'failed';
         reason: TeamworkGraphFailureReason;

@@ -90,14 +90,21 @@ function dependencyFailureLabel(reason?: string): string {
   switch (reason) {
     case 'omitted-or-inaccessible':
       return 'Omitted by Teamwork Graph or inaccessible to current user';
+    case 'access-denied':
     case 'denied':
       return 'Teamwork Graph access denied';
+    case 'authentication-required':
+      return 'Teamwork Graph user authentication required';
     case 'rate-limited':
       return 'Rate-limited before completion';
+    case 'graphql-error':
+      return 'Teamwork Graph GraphQL query error';
     case 'invalid-target':
       return 'Invalid or unresolvable target issue identifier';
     case 'limit-reached':
       return 'Not collected due to cap';
+    case 'source-query-failed':
+      return 'Not collected because source release issue query failed';
     default:
       return 'Collection failed or unavailable';
   }
@@ -119,6 +126,9 @@ export function ContextMap({
   const notRequestedPages = confluenceStates.filter(isNotRequestedPage);
   const dependencyStates = sourceHasData(context.sources.teamworkGraph)
     ? (context.sources.teamworkGraph.data.dependencyStates ?? [])
+    : [];
+  const sourceFailures = sourceHasData(context.sources.teamworkGraph)
+    ? (context.sources.teamworkGraph.data.sourceFailures ?? [])
     : [];
   const collectedDependencies = dependencyStates.filter((entry) => entry.state === 'collected');
   const unavailableDependencies = dependencyStates.filter(
@@ -320,6 +330,19 @@ export function ContextMap({
                     </ul>
                   )
                 )}
+                {sourceFailures.length > 0 && (
+                  <>
+                    <h4>Attempted source issue queries unavailable or failed</h4>
+                    <ul>
+                      {sourceFailures.map((failure) => (
+                        <li key={`srcfail:${failure.issueId}`}>
+                          {failure.issueKey} · {dependencyFailureLabel(failure.reason)} (
+                          {failure.reason})
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
                 {unavailableDependencies.length > 0 && (
                   <>
                     <h4>Attempted dependencies unavailable, omitted, or failed</h4>
@@ -377,7 +400,8 @@ export function ContextMap({
                 )}
                 {context.teams.length === 0 &&
                   context.dependencies.length === 0 &&
-                  dependencyStates.length === 0 && (
+                  dependencyStates.length === 0 &&
+                  sourceFailures.length === 0 && (
                     <p>No teams or dependencies in this collected source result.</p>
                   )}
               </>

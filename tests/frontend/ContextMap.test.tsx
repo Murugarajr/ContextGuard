@@ -291,4 +291,64 @@ describe('grouped release context map', () => {
       within(group).getByText(/Additional Jira release issues beyond the bounded scan cap/),
     ).toBeTruthy();
   });
+
+  it('displays grouped source-issue query failures separately from individually omitted targets', async () => {
+    const collectedAt = '2026-12-07T12:00:00.000Z';
+    const teamworkGraph = toTeamworkGraphSourceResult({
+      state: 'completed',
+      collectedAt,
+      totalTargetsDiscovered: 2,
+      fetchedRequests: 2,
+      cappedCount: 1,
+      jiraHasMore: false,
+      sourceFailures: [
+        {
+          issueId: '101',
+          issueKey: 'PAY-122',
+          issueUrl: '/browse/PAY-122',
+          state: 'failed',
+          reason: 'graphql-error',
+          attemptedAt: collectedAt,
+        },
+      ],
+      dependencyStates: [
+        {
+          state: 'not-collected',
+          targetIssueId: '901',
+          targetKey: 'PLAT-9',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-122', issueUrl: '/browse/PAY-122', collectedAt },
+          ],
+          reason: 'source-query-failed',
+          sourceFailureReason: 'graphql-error',
+        },
+        {
+          state: 'not-collected',
+          targetIssueId: '902',
+          targetKey: 'OPS-3',
+          referencedBy: [
+            { issueId: '101', issueKey: 'PAY-122', issueUrl: '/browse/PAY-122', collectedAt },
+          ],
+          reason: 'limit-reached',
+        },
+      ],
+    });
+
+    render(
+      <ContextMap
+        context={assembleReleaseContext(blockerContext, { teamworkGraph })}
+        openLink={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByText('Release context map'));
+    const group = screen.getByRole('region', { name: 'Graph context group' });
+    expect(
+      within(group).getByText('Attempted source issue queries unavailable or failed'),
+    ).toBeTruthy();
+    expect(within(group).getByText(/PAY-122/)).toBeTruthy();
+    expect(within(group).getByText('Dependencies not requested')).toBeTruthy();
+    expect(within(group).getByText(/PLAT-9/)).toBeTruthy();
+    expect(within(group).getByText('Dependencies not collected due to cap')).toBeTruthy();
+    expect(within(group).getByText(/OPS-3/)).toBeTruthy();
+  });
 });

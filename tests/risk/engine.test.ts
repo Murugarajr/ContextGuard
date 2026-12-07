@@ -636,5 +636,72 @@ describe('Phase 3 multi-rule risk engine and scoring', () => {
       state: 'denied',
       message: 'Teamwork Graph access was denied for the current user.',
     });
+
+    const sourceFailureReport = evaluateReleaseRisk(
+      assembleReleaseContext(
+        {
+          ...blockerContext,
+          coverage: { ...blockerContext.coverage, firstCollectedAt: at, lastCollectedAt: at },
+        },
+        {
+          teamworkGraph: toTeamworkGraphSourceResult({
+            state: 'completed',
+            collectedAt: at,
+            totalTargetsDiscovered: 3,
+            fetchedRequests: 2,
+            cappedCount: 1,
+            jiraHasMore: false,
+            sourceFailures: [
+              {
+                issueId: '101',
+                issueKey: 'PAY-122',
+                issueUrl: '/browse/PAY-122',
+                state: 'failed',
+                reason: 'graphql-error',
+                attemptedAt: at,
+              },
+            ],
+            dependencyStates: [
+              {
+                state: 'not-collected',
+                targetIssueId: '901',
+                targetKey: 'EXT-1',
+                referencedBy: [
+                  {
+                    issueId: '101',
+                    issueKey: 'PAY-122',
+                    issueUrl: '/browse/PAY-122',
+                    collectedAt: at,
+                  },
+                ],
+                reason: 'source-query-failed',
+                sourceFailureReason: 'graphql-error',
+              },
+              {
+                state: 'not-collected',
+                targetIssueId: '902',
+                targetKey: 'EXT-2',
+                referencedBy: [
+                  {
+                    issueId: '101',
+                    issueKey: 'PAY-122',
+                    issueUrl: '/browse/PAY-122',
+                    collectedAt: at,
+                  },
+                ],
+                reason: 'limit-reached',
+              },
+            ],
+          }),
+        },
+      ),
+    );
+    expect(sourceFailureReport.unavailableSources).toContainEqual({
+      source: 'teamworkGraph',
+      label: 'Teamwork Graph',
+      state: 'partial',
+      message:
+        'Teamwork Graph query failed for PAY-122 (graphql-error); 1 additional dependency exceeded the cap; 1 hinted dependency could not be collected.',
+    });
   });
 });

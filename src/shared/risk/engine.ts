@@ -105,6 +105,7 @@ function confluencePartialMessage(data: ConfluenceContext): string {
 
 function teamworkGraphPartialMessage(data: GraphContext): string {
   const states = data.dependencyStates ?? [];
+  const sourceFailures = data.sourceFailures ?? [];
   const collected = states.filter((entry) => entry.state === 'collected').length;
   const failedOrOmitted = states.filter(
     (entry) =>
@@ -120,6 +121,10 @@ function teamworkGraphPartialMessage(data: GraphContext): string {
   const deps = (count: number) => (count === 1 ? 'dependency' : 'dependencies');
 
   const parts: string[] = [];
+  if (sourceFailures.length > 0) {
+    const labels = sourceFailures.map((item) => `${item.issueKey} (${item.reason})`).join(', ');
+    parts.push(`Teamwork Graph query failed for ${labels}`);
+  }
   if (failedOrOmitted > 0) {
     const attemptedTotal = collected + failedOrOmitted;
     parts.push(
@@ -128,12 +133,15 @@ function teamworkGraphPartialMessage(data: GraphContext): string {
   } else if (capped > 0 && collected > 0) {
     parts.push(`Collected ${collected} cross-release ${deps(collected)} within the cap`);
   }
+  if ((data.partialErrorCount ?? 0) > 0) {
+    parts.push('partial GraphQL field errors occurred on edge results');
+  }
 
   if (capped > 0) {
     parts.push(`${capped} additional ${deps(capped)} exceeded the cap`);
   }
   if (notRequested > 0) {
-    parts.push(`${notRequested} ${deps(notRequested)} could not be requested`);
+    parts.push(`${notRequested} hinted ${deps(notRequested)} could not be collected`);
   }
   if (data.jiraHasMore) {
     parts.push('more Jira release pages remain uninspected');

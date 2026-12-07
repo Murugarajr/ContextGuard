@@ -151,3 +151,13 @@
 **Alternatives considered:** Persisted Cypher (`customQuery`), direct Bitbucket Forge Remote / second app, or broad Teamwork Graph scopes (`read:graph:user`, `read:graph:team`, `read:graph:pull-request`).
 
 **Consequences:** Adding `read:graph:issue:jira` is a permission change requiring explicit user approval to run `forge deploy --environment development` and `forge install --upgrade --environment development` (major version `4.9.0` → `5.0.0`) before live testing on `contextguard-dev.atlassian.net`. Only mocked local Vitest coverage exists until live verification completes.
+
+## 2026-12-07 — Omit non-null `edges.cursor`, add safe GraphQL diagnostics, and group source query failures
+
+**Context:** Live `5.0.0` testing and controlled progressive queries against `/gateway/api/graphql/twg` proved that queries with `BLOCKED_BY` edges failed with `NullValueInNonNullableField` at `jiraWorkItemHierarchy.edges[0].cursor`, whereas omitting `edges.cursor` succeeded with every `JiraWorkItem` readiness field (`id`, `key`, `summary`, `issueId`, `webUrl`, `resolvedAt`, `status`, `statusCategory`) intact and `pageInfo { hasNextPage endCursor }` preserved. Additionally, `PAY-122` query failure previously fanned out into `12` individual `"failed"` targets with `cappedCount: 0`.
+
+**Decision:** Remove `edges.cursor` from `DEPENDENCY_READINESS_QUERY`, log sanitized structural GraphQL error metadata (`path` and allowlisted `extensions` tokens only, omitting free-text `message`, summaries, and user identities), retain usable partial `jiraWorkItemHierarchy` edge nodes when at least one valid `node` resolves alongside field-level errors, and group failed source-issue queries (`sourceFailures`, marking uncollected hinted targets `not-collected` / `source-query-failed` within remaining cap and `limit-reached` beyond cap `10`).
+
+**Reason:** Eliminates the server-side `NullValueInNonNullableField` bubbling without changing `manifest.yml` scopes, preserves fail-closed `not-evaluated` semantics on partial/missing edges, prevents misleading `1-to-N` dependency failure fan-out, and keeps cap accounting exact.
+
+**Consequences:** Ready for patch deployment (`npm run forge:deploy` to `development`, no scope or consent change) and live re-verification of resolved `collected` `−20` / `done` / `limit-reached` flows.

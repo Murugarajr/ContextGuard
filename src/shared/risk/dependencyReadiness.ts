@@ -43,9 +43,9 @@ function externalHintIds(issues: readonly ReleaseIssue[]): Map<string, string | 
 }
 
 function notCollectedReason(
-  reason: Extract<AggregatedDependencyState, { state: 'not-collected' }>['reason'],
+  entry: Extract<AggregatedDependencyState, { state: 'not-collected' }>,
 ): string {
-  switch (reason) {
+  switch (entry.reason) {
     case 'limit-reached':
       return 'Dependency was not collected because the per-release Teamwork Graph cap was reached.';
     case 'authentication-required':
@@ -54,6 +54,13 @@ function notCollectedReason(
       return 'Dependency was not collected because Teamwork Graph access was denied.';
     case 'rate-limited':
       return 'Dependency was not collected because Teamwork Graph rate limits were reached.';
+    case 'source-query-failed': {
+      const sources = entry.referencedBy.map((ref) => ref.issueKey).join(', ');
+      const detail = entry.sourceFailureReason ? ` (${entry.sourceFailureReason})` : '';
+      return sources
+        ? `Source release issue ${sources} failed Teamwork Graph query${detail}; dependency was not collected.`
+        : `Source release issue Teamwork Graph query failed${detail}; dependency was not collected.`;
+    }
   }
 }
 
@@ -147,7 +154,7 @@ export function evaluateDependencyReadiness(context: ReleaseContext): Dependency
         targetIssueId: entry.targetIssueId,
         targetKey: entry.targetKey,
         outcome: 'not-evaluated',
-        reason: notCollectedReason(entry.reason),
+        reason: notCollectedReason(entry),
       });
       continue;
     }
