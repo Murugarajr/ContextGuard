@@ -4,6 +4,10 @@ Updated: 2026-12-08. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Test infrastructure — jsdom timeout resilience — 2026-12-08 (local; deployed baseline remains 5.8.0; test-only, nothing to deploy)
+
+Addresses repeated false failures from local machine load, not product defects: every intermittent failure across the 5.6.0–5.8.0 increments was a 5 s `Test timed out` under heavy external host load, and each passed on an unchanged re-run once load dropped (evidence table in [TEST_RELIABILITY_INVESTIGATION.md](docs/TEST_RELIABILITY_INVESTIGATION.md#follow-up-2026-12-08-external-host-load-and-a-jsdom-only-timeout)). `vitest.config.ts` now defines two projects: `jsdom` (exactly the files declaring `// @vitest-environment jsdom`, currently the 19 `tests/frontend/*.test.tsx` files) with `testTimeout` and `hookTimeout` of `15,000 ms`, and `node` (the other 32 files) keeping the `5,000 ms` default. No retries: they could hide intermittent real defects and re-run tests on top of state left by a timed-out attempt. `maxWorkers: 2`, isolation, assertions, product code, `manifest.yml`, scopes and the snapshot format are unchanged. Temporary probes confirmed a 6 s jsdom test passes, a 6 s node test still times out at 5 s, and a jsdom assertion failure fails once without retry.
+
 ## Phase 4 Increment 2 follow-up — Suppression disclosure wording & navigation polish — 2026-12-08 (deployed to `development` as 5.8.0, commit `1126498`, live-verified)
 
 Fixes the two non-blocking observations from the `5.7.0` live run. UI only: zero `manifest.yml`, scope, connector, KVS snapshot-schema, collection, request, drift-rule, scoring, deduction, or suppression-logic changes.

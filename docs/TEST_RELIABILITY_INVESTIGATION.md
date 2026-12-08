@@ -161,3 +161,37 @@ Additionally, `tests/frontend/useReleaseContext.test.tsx` still used `vi.clearAl
 ### Remaining known limitations
 
 - Capping `maxWorkers: 2` eliminates local parallel worker startup thrashing under current suite size (`39` files) without relaxing `isolate: true` or the `5,000 ms` test timeout; extreme external host CPU saturation could still slow individual runs, and future growth in jsdom test files should continue to be monitored.
+
+## Follow-up 2026-12-08: external host load and a jsdom-only timeout
+
+### Evidence
+
+During the 5.6.0–5.8.0 increments, every intermittent failure was `Error: Test timed out in 5000ms.`, each coincided with heavy load from other processes on the host, and each test passed on an unchanged re-run once load dropped:
+
+| Run                                   | 1-min load avg | Timed-out tests                                                                    | Environment |
+| ------------------------------------- | -------------- | ---------------------------------------------------------------------------------- | ----------- |
+| 5.6.0 pre-deploy `npm run check`      | ~740           | 4 UI tests                                                                         | jsdom       |
+| Timing-fix `npm run check` (1st)      | ~295           | `App`, `ContextMap`, `DecisionDriftPanel`, `ReleaseSnapshots`, `RiskCard` (1 each) | jsdom       |
+| Timing-fix `npm run check` (2nd)      | rising to ~200 | `AppConfluence`                                                                    | jsdom       |
+| Suppression disclosure `npm run test` | ~20–70         | `AppDependencies`                                                                  | jsdom       |
+| Suppression disclosure `npm run test` | ~90            | `App`, `ContextMap`                                                                | jsdom       |
+| Navigation polish `npm run test`      | rising to ~77  | `snapshotRetentionScale` (100-issue comparison)                                    | node        |
+
+No failure was an assertion failure, and none reproduced at low load. With `maxWorkers: 2` already in place (2026-12-05), the remaining cause is CPU starvation from outside the suite, which no worker cap can control. jsdom tests are the most exposed: each renders React, flushes effects and drives `user-event` through a simulated DOM, and 13 of the 14 timeouts above were jsdom tests.
+
+### Change
+
+- **[vitest.config.ts](../vitest.config.ts):** two Vitest projects. `jsdom` contains exactly the test files whose own docblock declares `// @vitest-environment jsdom` (classified by reading each file, so the setting follows the environment rather than a directory); it gets `testTimeout` and `hookTimeout` of `15,000 ms`. `node` contains every other test file and keeps Vitest's `5,000 ms` default, so slow rule, resolver, storage and collector paths still fail fast. `include` is set per project only, because `extends: true` would otherwise append the root `include` to the jsdom file list. `maxWorkers: 2`, `isolate`, the forks pool and the default `node` environment are unchanged.
+- **No retries.** `retry` was deliberately not enabled. A retry would let an intermittent real defect pass silently, and a retried test can inherit pending timers or queued mocks from a timed-out attempt, the same cascade mechanism documented on 2026-11-12. A deterministic failure behaves exactly as before.
+- No test, assertion, product code, `manifest.yml`, scope or snapshot format changed.
+
+### Validation
+
+- `vitest list` partition: `jsdom` 19 files (all `tests/frontend/*.test.tsx`), `node` 32 files (including `tests/frontend/api.test.ts`), no file in both, 51 in total.
+- Temporary probes, deleted after the run: a jsdom test awaiting 6 s **passed**; the same wait in a node test **failed** with `Test timed out in 5000ms`; a jsdom `expect(1).toBe(2)` **failed once** (28 ms), with no retry.
+
+### Remaining limitations
+
+- Node tests keep the 5 s budget, so a heavily loaded host can still time out a large node test such as `snapshotRetentionScale`. That case was seen once and left alone deliberately; widening the node budget would weaken the fast-fail signal for the whole backend.
+- Testing Library's `waitFor` / `findBy*` default of `1,000 ms` is unchanged. None of the failures above were `waitFor` timeouts, but extreme load could still produce one.
+- 15 s bounds how long a genuinely hung UI test takes to fail; it is not a guarantee against starvation beyond that.
