@@ -313,8 +313,8 @@ export function joinWithAnd(items: readonly string[]): string {
 }
 
 /** Formats one affected issue's post-work version list, e.g. "post-work versions: v2, v3". */
-export function describeIssuePostWorkVersions(entry: PostWorkIssueVersions): string | undefined {
-  if (entry.coverage === 'unavailable') return undefined;
+export function describeIssuePostWorkVersions(entry: PostWorkIssueVersions): string {
+  if (entry.coverage === 'unavailable') return 'post-work versions undetermined';
   const qualifier = entry.coverage === 'partial' ? ' observed in partial history' : '';
   if (entry.versions.length === 0) {
     return `no timestamped post-work versions${qualifier || ' in collected history'}`;
@@ -411,6 +411,14 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
         version,
         modifiedIso,
       );
+      // The page-level history limitation is carried once as structured data so the UI can disclose
+      // it a single time per page instead of repeating it inside every finding explanation.
+      const pageHistorySummary: PageVersionHistorySummary = {
+        ...versionHistory.summary,
+        ...(versionHistory.postWorkLimitation
+          ? { limitationNote: versionHistory.postWorkLimitation }
+          : {}),
+      };
 
       const referencingIssues = entry.referencedBy
         .map((ref) => issuesById.get(ref.issueId))
@@ -437,7 +445,7 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
         ...(version !== undefined ? { pageVersion: version } : {}),
         pageClassification: cues.classificationBasis,
         cues: cues.cues,
-        versionHistory: versionHistory.summary,
+        versionHistory: pageHistorySummary,
       };
 
       let pageMatched = false;
@@ -546,13 +554,9 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
                 : `In Progress issues ${joinWithAnd(issueKeys)} were last updated before the page change.`;
             const perIssueSentence = `${postWorkByIssue
               .map((item) => {
-                const versions = describeIssuePostWorkVersions(item);
-                return `${item.issueKey} last updated at ${item.issueUpdatedAt}${versions ? ` (${versions})` : ''}`;
+                return `${item.issueKey} last updated at ${item.issueUpdatedAt} (${describeIssuePostWorkVersions(item)})`;
               })
               .join('; ')}.`;
-            const limitationSuffix = versionHistory.postWorkLimitation
-              ? ` ${versionHistory.postWorkLimitation}`
-              : '';
 
             const finding: RiskFinding = {
               id: `${DECISION_CHANGED_AFTER_WORK_RULE_ID}:${entry.pageId}`,
@@ -560,7 +564,7 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
               type: 'decision-drift',
               severity: 'medium',
               title: `Decision or specification changed after work began: ${pageTitle} (${entry.pageId})`,
-              explanation: `Explicit ${cues.classificationBasis} page ${pageTitle} reached v${version} (${modifiedIso}), classified via ${cueLocation}. ${issuesSentence} ${perIssueSentence}${limitationSuffix}`,
+              explanation: `Explicit ${cues.classificationBasis} page ${pageTitle} reached v${version} (${modifiedIso}), classified via ${cueLocation}. ${issuesSentence} ${perIssueSentence}`,
               evidence: evidenceLinks,
               affectedObjects: [pageTitle, ...issueKeys],
               recommendedAction: `Review v${version} edits on ${pageTitle} and align implementation or acceptance criteria on ${joinWithAnd(issueKeys)}.`,
@@ -571,7 +575,7 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
               ...commonMeta,
               ruleId: DECISION_CHANGED_AFTER_WORK_RULE_ID,
               versionHistory: {
-                ...versionHistory.summary,
+                ...pageHistorySummary,
                 ...(postWorkUnion.length > 0 ? { postWorkVersions: postWorkUnion } : {}),
                 postWorkByIssue,
               },
@@ -597,6 +601,7 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
           ruleId: DECISION_DRIFT_RULE_ID,
           outcome: 'not-evaluated',
           reason: versionHistory.historyUnavailableReason,
+          basis: 'version-history',
         });
       }
 

@@ -338,6 +338,7 @@ export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport 
             ? `Dependency ${evaluation.targetId}`
             : `Confluence page ${evaluation.targetId}`,
         reason: evaluation.reason,
+        ...(evaluation.basis ? { basis: evaluation.basis, targetId: evaluation.targetId } : {}),
       });
     }
   }

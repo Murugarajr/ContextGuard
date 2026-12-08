@@ -156,9 +156,9 @@ describe('joinWithAnd and post-work formatting helpers', () => {
     expect(describeIssuePostWorkVersions({ ...base, versions: [3], coverage: 'partial' })).toBe(
       'post-work version observed in partial history: v3',
     );
-    expect(
-      describeIssuePostWorkVersions({ ...base, versions: [], coverage: 'unavailable' }),
-    ).toBeUndefined();
+    expect(describeIssuePostWorkVersions({ ...base, versions: [], coverage: 'unavailable' })).toBe(
+      'post-work versions undetermined',
+    );
     expect(
       describePostWorkByIssue([
         { ...base, versions: [2, 3], coverage: 'complete' },
@@ -176,7 +176,7 @@ describe('joinWithAnd and post-work formatting helpers', () => {
 
 describe('decision-changed-after-work explanations', () => {
   it('uses singular wording and the issue’s own timestamp for one affected issue', () => {
-    const { finding, evaluation } = changedAfterWork(
+    const { finding, evaluation, report } = changedAfterWork(
       contextFor([inProgress('158', 'PAY-158', PAY_158_UPDATED)], fullHistory),
     );
 
@@ -203,6 +203,9 @@ describe('decision-changed-after-work explanations', () => {
         },
       ],
     });
+    // Complete history carries no limitation note and no page-level fail-closed history item.
+    expect(evaluation?.versionHistory?.limitationNote).toBeUndefined();
+    expect(report.notEvaluatedCount).toBe(0);
   });
 
   it('uses plural wording with each issue’s own timestamp and post-work version set', () => {
@@ -304,20 +307,26 @@ describe('decision-changed-after-work explanations', () => {
       `PAY-158 last updated at ${PAY_158_UPDATED} (post-work version observed in partial history: v3); ` +
         `PAY-159 last updated at ${PAY_159_UPDATED} (post-work version observed in partial history: v3).`,
     );
-    expect(finding?.explanation).toContain(
+    // The page-level limitation is carried once as structured data, not repeated in the explanation.
+    expect(finding?.explanation).not.toContain('Confluence version history is partial');
+    expect(evaluation?.versionHistory?.limitationNote).toBe(
       'Confluence version history is partial (page-limit-reached); post-work version lists may be incomplete.',
     );
     expect(
       evaluation?.versionHistory?.postWorkByIssue?.every((item) => item.coverage === 'partial'),
     ).toBe(true);
-    // The separate page-level not-evaluated disclosure for partial history is preserved.
+    // The separate page-level fail-closed not-evaluated disclosure is preserved and tagged.
     expect(report.evaluations).toContainEqual(
       expect.objectContaining({
         ruleId: DECISION_DRIFT_RULE_ID,
+        targetId: PAGE_ID,
         outcome: 'not-evaluated',
-        reason: expect.stringContaining('Confluence version history is partial'),
+        basis: 'version-history',
+        reason:
+          'Confluence version history is partial (page-limit-reached); complete version timeline could not be verified.',
       }),
     );
+    expect(report.notEvaluatedCount).toBe(1);
   });
 
   it('marks entries without valid timestamps as partial coverage instead of treating history as complete', () => {
@@ -335,7 +344,8 @@ describe('decision-changed-after-work explanations', () => {
     expect(finding?.explanation).toContain(
       `PAY-158 last updated at ${PAY_158_UPDATED} (post-work version observed in partial history: v3).`,
     );
-    expect(finding?.explanation).toContain(
+    expect(finding?.explanation).not.toContain('lacks a valid timestamp');
+    expect(evaluation?.versionHistory?.limitationNote).toBe(
       '1 Confluence version entry lacks a valid timestamp; post-work version lists may be incomplete.',
     );
     expect(evaluation?.versionHistory?.postWorkByIssue).toEqual([
@@ -355,9 +365,11 @@ describe('decision-changed-after-work explanations', () => {
     );
     expect(unavailable.finding?.scoreImpact).toBe(DECISION_CHANGED_AFTER_WORK_DEDUCTION);
     expect(unavailable.finding?.explanation).toContain(
-      `PAY-158 last updated at ${PAY_158_UPDATED}; PAY-159 last updated at ${PAY_159_UPDATED}.`,
+      `PAY-158 last updated at ${PAY_158_UPDATED} (post-work versions undetermined); ` +
+        `PAY-159 last updated at ${PAY_159_UPDATED} (post-work versions undetermined).`,
     );
-    expect(unavailable.finding?.explanation).toContain(
+    expect(unavailable.finding?.explanation).not.toContain('Confluence version history was');
+    expect(unavailable.evaluation?.versionHistory?.limitationNote).toBe(
       'Confluence version history was unavailable (upstream-error); post-work versions per issue could not be determined.',
     );
     expect(unavailable.finding?.explanation).not.toContain('post-work version:');
@@ -381,8 +393,17 @@ describe('decision-changed-after-work explanations', () => {
       contextFor([inProgress('158', 'PAY-158', PAY_158_UPDATED)], { state: 'not-requested' }),
     );
     expect(notRequested.finding?.explanation).toContain(
+      `PAY-158 last updated at ${PAY_158_UPDATED} (post-work versions undetermined).`,
+    );
+    expect(notRequested.evaluation?.versionHistory?.limitationNote).toBe(
       'Confluence version history was not collected; post-work versions per issue could not be determined.',
     );
+    // Not-collected history carries no page-level not-evaluated item, only the limitation note.
+    expect(
+      notRequested.report.evaluations.some(
+        (item) => item.outcome === 'not-evaluated' && item.basis === 'version-history',
+      ),
+    ).toBe(false);
   });
 });
 

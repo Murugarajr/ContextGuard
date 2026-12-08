@@ -54,6 +54,11 @@ export type PageVersionHistorySummary = {
   postWorkVersions?: number[];
   /** Per-issue post-work versions; each issue is compared against its own last-updated time. */
   postWorkByIssue?: PostWorkIssueVersions[];
+  /**
+   * Page-level version-history limitation (partial, unavailable, not collected, or untimed entries).
+   * Disclosed once per page in the UI instead of being repeated inside each finding explanation.
+   */
+  limitationNote?: string;
   statusTransitionNote?: string;
 };
 
@@ -68,7 +73,12 @@ export type DriftEvaluation = {
 } & (
   | { outcome: 'match'; finding: RiskFinding }
   | { outcome: 'no-match' }
-  | { outcome: 'not-evaluated'; reason: string }
+  | {
+      outcome: 'not-evaluated';
+      reason: string;
+      /** `version-history` marks the page-level fail-closed note for partial/unavailable history. */
+      basis?: 'version-history';
+    }
 );
 
 export type DriftReport = {

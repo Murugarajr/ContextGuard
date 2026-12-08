@@ -139,6 +139,10 @@ export type NotEvaluatedItem = {
   ruleId: string;
   scope: string;
   reason: string;
+  /** Present when the item is a decision-drift page whose version history was partial/unavailable. */
+  basis?: 'version-history';
+  /** Confluence page id for version-history items, used to group disclosures per page. */
+  targetId?: string;
 };
 
 export type RuleEvaluationSummary = {

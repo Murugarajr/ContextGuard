@@ -1,9 +1,83 @@
 import { sourceHasData } from '../../shared/context/releaseContext';
 import { DECISION_DRIFT_RULE_ID, describePostWorkByIssue } from '../../shared/drift/decisionDrift';
 import type { ReleaseContext } from '../../shared/types/context';
-import type { DriftEvaluation } from '../../shared/types/drift';
-import type { ReleaseRiskReport } from '../../shared/types/risk';
+import type { DriftEvaluation, PostWorkIssueVersions } from '../../shared/types/drift';
+import type { ReleaseRiskReport, RiskFinding } from '../../shared/types/risk';
 import { RiskCard } from './RiskCard';
+
+type HistoryLimitationGroup = {
+  targetId: string;
+  label: string;
+  pageVersion?: number;
+  /** Page-level fail-closed reasons: drift history that could not be evaluated. */
+  notEvaluatedReasons: string[];
+  /** Limitation sentence used only when no not-evaluated reason already states the cause. */
+  limitationNote?: string;
+  /** Findings that were still evaluated from the version history that was available. */
+  evaluated: { finding: RiskFinding; postWorkByIssue?: PostWorkIssueVersions[] }[];
+};
+
+const hasIncompletePostWork = (evaluation: DriftEvaluation) =>
+  evaluation.versionHistory?.postWorkByIssue?.some((item) => item.coverage !== 'complete') ?? false;
+
+/**
+ * Groups partial/unavailable Confluence version-history disclosures per page so the cause is stated
+ * once, while keeping "evaluated with available evidence" and "not evaluated" outcomes distinct.
+ */
+function groupHistoryLimitations(
+  evaluations: readonly DriftEvaluation[],
+): HistoryLimitationGroup[] {
+  const limitedPageIds = new Set(
+    evaluations
+      .filter(
+        (item) =>
+          (item.outcome === 'not-evaluated' && item.basis === 'version-history') ||
+          (item.outcome === 'match' && hasIncompletePostWork(item)),
+      )
+      .map((item) => item.targetId),
+  );
+  const groups = new Map<string, HistoryLimitationGroup>();
+  for (const evaluation of evaluations) {
+    if (!limitedPageIds.has(evaluation.targetId)) continue;
+    const group = groups.get(evaluation.targetId) ?? {
+      targetId: evaluation.targetId,
+      label: evaluation.targetLabel ?? `Page ${evaluation.targetId}`,
+      notEvaluatedReasons: [],
+      evaluated: [],
+    };
+    if (group.pageVersion === undefined && evaluation.pageVersion !== undefined) {
+      group.pageVersion = evaluation.pageVersion;
+    }
+    if (!group.limitationNote && evaluation.versionHistory?.limitationNote) {
+      group.limitationNote = evaluation.versionHistory.limitationNote;
+    }
+    if (evaluation.outcome === 'not-evaluated' && evaluation.basis === 'version-history') {
+      group.notEvaluatedReasons.push(evaluation.reason);
+    } else if (evaluation.outcome === 'match') {
+      group.evaluated.push({
+        finding: evaluation.finding,
+        ...(evaluation.versionHistory?.postWorkByIssue
+          ? { postWorkByIssue: evaluation.versionHistory.postWorkByIssue }
+          : {}),
+      });
+    }
+    groups.set(evaluation.targetId, group);
+  }
+  return [...groups.values()];
+}
+
+function postWorkConsequence(postWorkByIssue: readonly PostWorkIssueVersions[] | undefined) {
+  if (!postWorkByIssue) return undefined;
+  if (postWorkByIssue.some((item) => item.coverage === 'unavailable')) {
+    return 'post-work versions per issue could not be determined';
+  }
+  if (postWorkByIssue.some((item) => item.coverage === 'partial')) {
+    return 'post-work version lists may be incomplete';
+  }
+  return undefined;
+}
+
+const formatPoints = (scoreImpact: number) => (scoreImpact > 0 ? `−${scoreImpact}` : '0');
 
 function summarizePageProvenance(evaluations: readonly DriftEvaluation[]) {
   const byPage = new Map<string, DriftEvaluation>();
@@ -32,8 +106,15 @@ export function DecisionDriftPanel({
   if (!summary) return null;
 
   const findings = report.findings.filter((finding) => finding.type === 'decision-drift');
-  const unevaluated = report.notEvaluatedItems.filter(
+  const driftNotEvaluated = report.notEvaluatedItems.filter(
     (item) => item.ruleId === DECISION_DRIFT_RULE_ID,
+  );
+  // Version-history items are disclosed once per page under "Version history limitations".
+  const unevaluated = driftNotEvaluated.filter((item) => item.basis !== 'version-history');
+  const historyGroups = groupHistoryLimitations(report.driftEvaluations ?? []);
+  const historyNotEvaluatedCount = historyGroups.reduce(
+    (total, group) => total + group.notEvaluatedReasons.length,
+    0,
   );
   const confluenceCollected = sourceHasData(context.sources.confluence);
   const teamworkGraphCollected = sourceHasData(context.sources.teamworkGraph);
@@ -95,6 +176,52 @@ export function DecisionDriftPanel({
         </p>
       ) : (
         <p>No Confluence decision pages or dependency contradictions could be evaluated.</p>
+      )}
+
+      {historyGroups.length > 0 && (
+        <div className="scope-note" role="note" aria-label="Version history limitations">
+          <strong>
+            Version history limitations ({historyGroups.length}{' '}
+            {historyGroups.length === 1 ? 'page' : 'pages'}
+            {historyNotEvaluatedCount > 0 && ` · ${historyNotEvaluatedCount} not evaluated`})
+          </strong>
+          <p>
+            Findings were evaluated only from the Confluence version history that was collected;
+            items marked not evaluated could not be completed and are not treated as absence of
+            drift.
+          </p>
+          <ul>
+            {historyGroups.map((group) => {
+              const stateCause = group.notEvaluatedReasons.length > 0;
+              return (
+                <li key={`history:${group.targetId}`}>
+                  <strong>
+                    {group.label} ({group.targetId})
+                  </strong>
+                  {group.pageVersion !== undefined && ` · v${group.pageVersion}`}
+                  {!stateCause && group.limitationNote && ` — ${group.limitationNote}`}
+                  <ul>
+                    {group.notEvaluatedReasons.map((reason, index) => (
+                      <li key={`history-ne:${group.targetId}:${index}`}>Not evaluated: {reason}</li>
+                    ))}
+                    {group.evaluated.map(({ finding, postWorkByIssue }) => {
+                      const consequence = stateCause
+                        ? postWorkConsequence(postWorkByIssue)
+                        : undefined;
+                      return (
+                        <li key={`history-ev:${finding.id}`}>
+                          Evaluated with available evidence: {finding.title} (
+                          {formatPoints(finding.scoreImpact)} pts)
+                          {consequence && ` — ${consequence}`}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
 
       {provenanceItems.length > 0 && (

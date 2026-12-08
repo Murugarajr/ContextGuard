@@ -217,7 +217,7 @@ describe('DecisionDriftPanel', () => {
     ).toBeTruthy();
   });
 
-  it('discloses partial version history under Decision drift not evaluated', async () => {
+  it('discloses a not-evaluated partial history page once under Version history limitations', () => {
     const pay1 = {
       ...blockerIssue,
       descriptionReferences: referencesFor(document(textLink(pageUrl('229702')))),
@@ -265,8 +265,248 @@ describe('DecisionDriftPanel', () => {
     const report = evaluateReleaseRisk(context);
     render(<DecisionDriftPanel report={report} context={context} openEvidence={vi.fn()} />);
     const panel = screen.getByRole('region', { name: 'Decision drift check' });
+    // Rule summary totals are unchanged: the history item still counts as not evaluated.
     expect(within(panel).getByText(/0 evaluated · 1 not evaluated/)).toBeTruthy();
+
+    const note = within(panel).getByRole('note', { name: 'Version history limitations' });
+    expect(
+      within(note).getByText(/Version history limitations \(1 page · 1 not evaluated\)/),
+    ).toBeTruthy();
+    expect(
+      within(note).getByText(
+        'Not evaluated: Confluence version history is partial (pagination-unavailable); complete version timeline could not be verified.',
+      ),
+    ).toBeTruthy();
+    expect(within(note).queryByText(/Evaluated with available evidence/)).toBeNull();
+    // Shown once, visibly, and not repeated in the collapsed generic not-evaluated list.
+    expect(within(panel).getAllByText(/Confluence version history is partial/)).toHaveLength(1);
+    expect(within(panel).queryByText(/Decision drift not evaluated:/)).toBeNull();
+    // The release-wide not-evaluated list (ConfidenceHeader) still receives the fail-closed item.
+    expect(report.notEvaluatedItems).toContainEqual(
+      expect.objectContaining({ basis: 'version-history', targetId: '229702' }),
+    );
+  });
+});
+
+describe('DecisionDriftPanel version history limitations', () => {
+  const at = (value: string) => ({ state: 'available' as const, value });
+  const inProgress = (id: string, key: string, pageId: string, updatedAt: string) => ({
+    ...blockerIssue,
+    id,
+    key,
+    url: `/browse/${key}`,
+    status: 'In Progress',
+    statusCategory: 'indeterminate' as const,
+    labels: { state: 'available' as const, value: [] },
+    updatedAt,
+    descriptionReferences: referencesFor(document(textLink(pageUrl(pageId)))),
+  });
+  type Versions = Parameters<typeof toConfluenceSourceResult>[0] extends infer R
+    ? R extends { pageStates: (infer S)[] }
+      ? S extends { state: 'collected'; versions: infer V }
+        ? V
+        : never
+      : never
+    : never;
+  const page = (
+    pageId: string,
+    title: string,
+    issues: ReturnType<typeof inProgress>[],
+    versions: Versions,
+    data: { version?: number; modifiedAt?: string } = {},
+  ) => ({
+    state: 'collected' as const,
+    pageId,
+    url: `/wiki/pages/viewpage.action?pageId=${pageId}`,
+    referencedBy: issues.map((issue) => ({
+      issueId: issue.id,
+      issueKey: issue.key,
+      issueUrl: issue.url,
+      collectedAt,
+    })),
+    collectedAt,
+    data: {
+      title: at(title),
+      version:
+        data.version === undefined
+          ? { state: 'unavailable' as const, reason: 'missing' as const }
+          : { state: 'available' as const, value: data.version },
+      ownerId: at('owner-1'),
+      modifiedAt: at(data.modifiedAt ?? '2026-12-08T15:48:28.421Z'),
+      content: { state: 'available' as const, text: '## Decision\nUse backoff.', reasons: [] },
+      classification: 'unverified' as const,
+    },
+    labels: { state: 'not-requested' as const },
+    versions,
+  });
+  const render2 = (
+    issues: ReturnType<typeof inProgress>[],
+    pageStates: ReturnType<typeof page>[],
+  ) => {
+    const confluence = toConfluenceSourceResult({
+      state: 'completed',
+      collectedAt,
+      totalReferences: pageStates.length,
+      fetchedCount: pageStates.length,
+      cappedCount: 0,
+      jiraHasMore: false,
+      jiraDescriptionsPartial: false,
+      pageStates,
+    });
+    const context = assembleReleaseContext({ ...blockerContext, issues }, { confluence });
+    const report = evaluateReleaseRisk(context);
+    render(<DecisionDriftPanel report={report} context={context} openEvidence={vi.fn()} />);
+    return { report, panel: screen.getByRole('region', { name: 'Decision drift check' }) };
+  };
+  const partialHistory: Versions = {
+    state: 'partial',
+    items: [{ number: 3, createdAt: at('2026-12-08T15:48:28.421Z') }],
+    evidence: [],
+    coverage: { pagesRetrieved: 1, hasMore: true, scope: 'visible-page-versions' },
+    reasons: ['page-limit-reached'],
+  };
+
+  it('groups an evaluated finding and its not-evaluated history note for the same page without repeating the cause', () => {
+    const pay158 = inProgress('158', 'PAY-158', '3964962', '2026-12-08T12:22:19.416Z');
+    const pay159 = inProgress('159', 'PAY-159', '3964962', '2026-12-08T12:26:25.884Z');
+    const { report, panel } = render2(
+      [pay158, pay159],
+      [
+        page('3964962', 'ADR-63 Settlement Retry Policy', [pay158, pay159], partialHistory, {
+          version: 3,
+        }),
+      ],
+    );
+
+    // Scoring is unchanged: one medium −10 finding, plus the page-level not-evaluated item.
+    expect(report.confidenceScore).toBe(90);
+    expect(within(panel).getByText(/1 evaluated · 1 not evaluated/)).toBeTruthy();
+
+    // The RiskCard keeps evidence links, page version, and per-issue partial-history markers…
+    expect(
+      within(panel).getByRole('heading', {
+        name: 'Decision or specification changed after work began: ADR-63 Settlement Retry Policy (3964962)',
+      }),
+    ).toBeTruthy();
+    expect(within(panel).getByText('−10 pts')).toBeTruthy();
+    expect(
+      within(panel).getByText(
+        /reached v3 .*PAY-158 last updated at 2026-12-08T12:22:19\.416Z \(post-work version observed in partial history: v3\); PAY-159 last updated at 2026-12-08T12:26:25\.884Z \(post-work version observed in partial history: v3\)\./,
+      ),
+    ).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'View evidence for 3964962' })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'View evidence for PAY-158' })).toBeTruthy();
+
+    // …while the page-level cause is stated exactly once, in the grouped note.
+    expect(within(panel).getAllByText(/Confluence version history is partial/)).toHaveLength(1);
+    const note = within(panel).getByRole('note', { name: 'Version history limitations' });
+    expect(within(note).getByText(/\(1 page · 1 not evaluated\)/)).toBeTruthy();
+    expect(within(note).getByText('ADR-63 Settlement Retry Policy (3964962)')).toBeTruthy();
+    expect(within(note).getByText(/· v3/)).toBeTruthy();
+    expect(
+      within(note).getByText(
+        'Not evaluated: Confluence version history is partial (page-limit-reached); complete version timeline could not be verified.',
+      ),
+    ).toBeTruthy();
+    expect(
+      within(note).getByText(
+        /Evaluated with available evidence: Decision or specification changed after work began: ADR-63 Settlement Retry Policy \(3964962\) \(\s*−10\s*pts\) — post-work version lists may be incomplete/,
+      ),
+    ).toBeTruthy();
+    expect(within(panel).queryByText(/Decision drift not evaluated:/)).toBeNull();
+  });
+
+  it('shows the limitation note once for evaluated-only limitations (untimed entries) with no not-evaluated line', () => {
+    const pay158 = inProgress('158', 'PAY-158', '3964962', '2026-12-08T12:22:19.416Z');
+    const { report, panel } = render2(
+      [pay158],
+      [
+        page(
+          '3964962',
+          'ADR-63 Settlement Retry Policy',
+          [pay158],
+          {
+            state: 'available',
+            items: [
+              { number: 3, createdAt: at('2026-12-08T15:48:28.421Z') },
+              { number: 2, createdAt: { state: 'unavailable', reason: 'missing' } },
+              { number: 1, createdAt: at('2026-12-08T12:16:06.420Z') },
+            ],
+            evidence: [],
+            coverage: { pagesRetrieved: 1, hasMore: false, scope: 'visible-page-versions' },
+            reasons: [],
+          },
+          { version: 3 },
+        ),
+      ],
+    );
+
+    expect(
+      report.ruleSummaries.find((item) => item.ruleId === 'decision-drift')?.notEvaluatedCount,
+    ).toBe(0);
+    const note = within(panel).getByRole('note', { name: 'Version history limitations' });
+    expect(within(note).getByText(/Version history limitations \(1 page\)/)).toBeTruthy();
+    expect(within(note).queryByText(/Not evaluated:/)).toBeNull();
+    expect(within(panel).getAllByText(/lacks a valid timestamp/)).toHaveLength(1);
+    expect(
+      within(note).getByText(/Evaluated with available evidence: .*\(\s*−10\s*pts\)$/),
+    ).toBeTruthy();
+  });
+
+  it('keeps unrelated not-evaluated items in the generic list while grouping history items, preserving totals', async () => {
+    const pay158 = inProgress('158', 'PAY-158', '3964962', '2026-12-08T12:22:19.416Z');
+    const pay160 = inProgress('160', 'PAY-160', '4292609', '2026-12-08T12:22:19.416Z');
+    const { report, panel } = render2(
+      [pay158, pay160],
+      [
+        page('3964962', 'ADR-63 Settlement Retry Policy', [pay158], partialHistory, { version: 3 }),
+        page('4292609', 'ADR-70 Missing Version Check', [pay160], { state: 'not-requested' }),
+      ],
+    );
+
+    const driftSummary = report.ruleSummaries.find((item) => item.ruleId === 'decision-drift');
+    expect(driftSummary?.notEvaluatedCount).toBe(2);
+    expect(within(panel).getByText(/1 evaluated · 2 not evaluated/)).toBeTruthy();
+    const note = within(panel).getByRole('note', { name: 'Version history limitations' });
+    expect(within(note).getByText(/\(1 page · 1 not evaluated\)/)).toBeTruthy();
+    expect(within(note).queryByText(/ADR-70 Missing Version Check/)).toBeNull();
+
     await userEvent.click(within(panel).getByText(/Decision drift not evaluated: 1 item/));
-    expect(within(panel).getByText(/Confluence version history is partial/)).toBeTruthy();
+    expect(
+      within(panel).getByText(
+        /ADR-70 Missing Version Check \(4292609\): Confluence page version or modification timestamp is unavailable/,
+      ),
+    ).toBeTruthy();
+  });
+
+  it('does not show a version history limitations note when history is complete', () => {
+    const pay158 = inProgress('158', 'PAY-158', '3964962', '2026-12-08T12:22:19.416Z');
+    const { panel } = render2(
+      [pay158],
+      [
+        page(
+          '3964962',
+          'ADR-63 Settlement Retry Policy',
+          [pay158],
+          {
+            state: 'available',
+            items: [
+              { number: 3, createdAt: at('2026-12-08T15:48:28.421Z') },
+              { number: 2, createdAt: at('2026-12-08T12:23:58.675Z') },
+              { number: 1, createdAt: at('2026-12-08T12:16:06.420Z') },
+            ],
+            evidence: [],
+            coverage: { pagesRetrieved: 1, hasMore: false, scope: 'visible-page-versions' },
+            reasons: [],
+          },
+          { version: 3 },
+        ),
+      ],
+    );
+
+    expect(within(panel).getByText('−10 pts')).toBeTruthy();
+    expect(within(panel).queryByRole('note', { name: 'Version history limitations' })).toBeNull();
+    expect(within(panel).queryByText(/may be incomplete|could not be determined/)).toBeNull();
+    expect(within(panel).queryByText(/Decision drift not evaluated:/)).toBeNull();
   });
 });
