@@ -1,7 +1,13 @@
 import { sourceHasData } from '../context/releaseContext';
-import type { AggregatedConfluencePageState } from '../types/confluence';
+import type { AggregatedConfluencePageState, ConfluenceVersion } from '../types/confluence';
 import type { ReleaseContext } from '../types/context';
-import type { DriftEvaluation, DriftReport } from '../types/drift';
+import type {
+  DecisionCueProvenance,
+  DriftEvaluation,
+  DriftReport,
+  PageCueExtraction,
+  PageVersionHistorySummary,
+} from '../types/drift';
 import type { EvidenceLink } from '../types/evidence';
 import type { ReleaseIssue } from '../types/release';
 import type { RiskFinding } from '../types/risk';
@@ -84,6 +90,7 @@ function synthesizeConfluenceStates(context: ReleaseContext): AggregatedConfluen
             ? { state: 'available' as const, text: page.content.value, reasons: [] }
             : { state: 'unavailable' as const, reason: page.content.reason },
         classification: 'unverified' as const,
+        ...(page.structuredMetadata ? { structuredMetadata: page.structuredMetadata } : {}),
       },
       labels:
         page.labels.state === 'available'
@@ -99,7 +106,7 @@ function synthesizeConfluenceStates(context: ReleaseContext): AggregatedConfluen
               reasons: [],
             }
           : { state: 'not-requested' as const },
-      versions: { state: 'not-requested' as const },
+      versions: page.versions ?? { state: 'not-requested' as const },
     };
   });
 }
@@ -132,6 +139,148 @@ function issueEvidence(issue: ReleaseIssue): EvidenceLink {
     url: issue.url,
     collectedAt: issue.collectedAt,
   };
+}
+
+function pickPrimaryCue(
+  cues: readonly DecisionCueProvenance[],
+  role: NonNullable<DecisionCueProvenance['role']>,
+): DecisionCueProvenance | undefined {
+  const roleMatches = cues.filter((cue) => cue.role === role);
+  if (roleMatches.length > 0) {
+    return roleMatches.find((cue) => cue.structured) ?? roleMatches[0];
+  }
+  if (role === 'lifecycle-status') {
+    return (
+      cues.find(
+        (cue) =>
+          cue.kind === 'page-property' ||
+          cue.kind === 'status-macro' ||
+          cue.kind === 'status-marker',
+      ) ?? cues[0]
+    );
+  }
+  return cues.find((cue) => cue.kind !== 'status-marker') ?? cues[0];
+}
+
+function sortedVersions(items: readonly ConfluenceVersion[]): ConfluenceVersion[] {
+  return [...items].sort((a, b) => a.number - b.number);
+}
+
+function summarizeVersionHistory(
+  entry: Extract<AggregatedConfluencePageState, { state: 'collected' }>,
+  supersededStatus: PageCueExtraction['supersededStatus'],
+  currentVersion: number | undefined,
+  modifiedIso: string | undefined,
+): {
+  summary: PageVersionHistorySummary;
+  postWorkVersionNumbers: (sinceMs: number) => number[];
+  historyUnavailableReason?: string;
+} {
+  const versionsState = entry.versions;
+
+  if (versionsState.state === 'not-requested') {
+    return {
+      summary: {
+        availability: 'not-requested',
+        ...(currentVersion !== undefined ? { currentVersion } : {}),
+        inspectedVersions: currentVersion !== undefined ? [currentVersion] : [],
+      },
+      postWorkVersionNumbers: () => [],
+    };
+  }
+
+  if (
+    versionsState.state === 'unavailable' ||
+    versionsState.state === 'denied' ||
+    versionsState.state === 'failed' ||
+    !('items' in versionsState)
+  ) {
+    return {
+      summary: {
+        availability: 'unavailable',
+        ...(currentVersion !== undefined ? { currentVersion } : {}),
+        inspectedVersions: currentVersion !== undefined ? [currentVersion] : [],
+        statusTransitionNote:
+          'Confluence version history was unavailable; earliest marker version could not be determined.',
+      },
+      postWorkVersionNumbers: () => [],
+      historyUnavailableReason: `Confluence version history is unavailable (${versionsState.reason}); version-level drift history could not be evaluated.`,
+    };
+  }
+
+  const ordered = sortedVersions(versionsState.items);
+  const inspectedVersions = ordered.map((item) => item.number);
+  const postWorkVersionNumbers = (sinceMs: number) =>
+    ordered
+      .filter((item) => {
+        if (item.createdAt.state !== 'available') return false;
+        const ms = validIsoMs(item.createdAt.value);
+        return ms !== undefined && ms > sinceMs;
+      })
+      .map((item) => item.number);
+
+  const earliestCueVersion = supersededStatus
+    ? ordered.find((item) => item.statusCue !== undefined)
+    : undefined;
+
+  let firstSupersededVersion: number | undefined;
+  let firstSupersededAt: string | undefined;
+  let statusTransitionNote: string | undefined;
+
+  if (supersededStatus) {
+    if (earliestCueVersion) {
+      firstSupersededVersion = earliestCueVersion.number;
+      firstSupersededAt =
+        earliestCueVersion.createdAt.state === 'available'
+          ? earliestCueVersion.createdAt.value
+          : undefined;
+      statusTransitionNote = `Explicit status marker first recorded in v${firstSupersededVersion}${firstSupersededAt ? ` (${firstSupersededAt})` : ''}${earliestCueVersion.statusCueText ? ` (${earliestCueVersion.statusCueText})` : ''}.`;
+    } else if (versionsState.state === 'available' && currentVersion === 1) {
+      firstSupersededVersion = 1;
+      firstSupersededAt = modifiedIso;
+      statusTransitionNote = `Explicit status marker appeared on initial v1${modifiedIso ? ` (${modifiedIso})` : ''}.`;
+    } else if (versionsState.state === 'available' && currentVersion !== undefined) {
+      statusTransitionNote = `Explicit marker verified on current v${currentVersion}; earlier version bodies were not crawled (${ordered.length} version metadata ${ordered.length === 1 ? 'entry' : 'entries'} inspected).`;
+    } else if (versionsState.state === 'partial') {
+      statusTransitionNote =
+        'Confluence version history is partial; earliest version carrying the superseded marker could not be verified.';
+    }
+  }
+
+  if (versionsState.state === 'partial') {
+    const reasonsText =
+      versionsState.reasons.length > 0 ? versionsState.reasons.join(', ') : 'bounded coverage';
+    return {
+      summary: {
+        availability: 'partial',
+        ...(currentVersion !== undefined ? { currentVersion } : {}),
+        inspectedVersions,
+        ...(firstSupersededVersion !== undefined ? { firstSupersededVersion } : {}),
+        ...(firstSupersededAt ? { firstSupersededAt } : {}),
+        ...(statusTransitionNote ? { statusTransitionNote } : {}),
+      },
+      postWorkVersionNumbers,
+      historyUnavailableReason: `Confluence version history is partial (${reasonsText}); complete version timeline could not be verified.`,
+    };
+  }
+
+  return {
+    summary: {
+      availability: 'available',
+      ...(currentVersion !== undefined ? { currentVersion } : {}),
+      inspectedVersions,
+      ...(firstSupersededVersion !== undefined ? { firstSupersededVersion } : {}),
+      ...(firstSupersededAt ? { firstSupersededAt } : {}),
+      ...(statusTransitionNote ? { statusTransitionNote } : {}),
+    },
+    postWorkVersionNumbers,
+  };
+}
+
+function formatCueLocation(cue: DecisionCueProvenance | undefined, fallback: string): string {
+  if (!cue) return fallback;
+  const place = cue.location ?? cue.sourceField;
+  return `${place} ("${cue.matchedText}")`;
 }
 
 /**
@@ -199,9 +348,18 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
 
       const cues = extractPageCues({
         title: entry.data.title.state === 'available' ? entry.data.title.value : undefined,
+        version,
         content: entry.data.content,
         labels: entry.labels,
+        structuredMetadata: entry.data.structuredMetadata,
       });
+
+      const versionHistory = summarizeVersionHistory(
+        entry,
+        cues.supersededStatus,
+        version,
+        modifiedIso,
+      );
 
       const referencingIssues = entry.referencedBy
         .map((ref) => issuesById.get(ref.issueId))
@@ -222,21 +380,39 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
         ...(version !== undefined ? { sourceVersion: version } : {}),
       };
 
+      const commonMeta = {
+        targetId: entry.pageId,
+        targetLabel: pageTitle,
+        ...(version !== undefined ? { pageVersion: version } : {}),
+        pageClassification: cues.classificationBasis,
+        cues: cues.cues,
+        versionHistory: versionHistory.summary,
+      };
+
       let pageMatched = false;
       let pageNotEvaluated = false;
 
       if (cues.supersededStatus && activeIssues.length > 0) {
         pageMatched = true;
-        const matchedCue = cues.cues.find((cue) => cue.kind === 'status-marker');
+        const matchedCue = pickPrimaryCue(cues.cues, 'lifecycle-status');
         const activeKeys = activeIssues.map((issue) => issue.key);
         const evidenceLinks = [pageEvidence, ...activeIssues.map(issueEvidence)];
+        const versionLabel = version !== undefined ? `v${version}` : 'version unknown';
+        const modifiedLabel = modifiedIso
+          ? `modified ${modifiedIso}`
+          : 'modification time unavailable';
+        const cueLocation = formatCueLocation(matchedCue, `status "${cues.supersededStatus}"`);
+        const historySuffix = versionHistory.summary.statusTransitionNote
+          ? ` ${versionHistory.summary.statusTransitionNote}`
+          : '';
+
         const finding: RiskFinding = {
           id: `${DECISION_SUPERSEDED_RULE_ID}:${entry.pageId}`,
           ruleId: DECISION_SUPERSEDED_RULE_ID,
           type: 'decision-drift',
           severity: 'high',
           title: `Superseded or deprecated decision referenced: ${pageTitle} (${entry.pageId})`,
-          explanation: `${pageTitle}${version !== undefined ? ` (v${version})` : ''} carries an explicit "${cues.supersededStatus}" cue (${matchedCue?.matchedText ?? cues.supersededStatus}) while still referenced by unresolved release work (${activeKeys.join(', ')}).`,
+          explanation: `${pageTitle} (${versionLabel}, ${modifiedLabel}) carries an explicit "${cues.supersededStatus}" cue in ${cueLocation} while still referenced by unresolved release work (${activeKeys.join(', ')}).${historySuffix}`,
           evidence: evidenceLinks,
           affectedObjects: [pageTitle, ...activeKeys],
           recommendedAction: `Confirm with the decision owner whether ${activeKeys.join(', ')} should adopt the replacement decision before release.`,
@@ -244,10 +420,8 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
           detectedAt: entry.collectedAt,
         };
         evaluations.push({
+          ...commonMeta,
           ruleId: DECISION_SUPERSEDED_RULE_ID,
-          targetId: entry.pageId,
-          targetLabel: pageTitle,
-          cues: cues.cues,
           outcome: 'match',
           finding,
         });
@@ -258,24 +432,20 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
       ) {
         pageNotEvaluated = true;
         evaluations.push({
+          ...commonMeta,
           ruleId: DECISION_SUPERSEDED_RULE_ID,
-          targetId: entry.pageId,
-          targetLabel: pageTitle,
-          cues: cues.cues,
           outcome: 'not-evaluated',
           reason:
             'Confluence page content was unavailable or truncated before full text could be checked for superseded status cues.',
         });
       }
 
-      if (cues.isDecisionOrSpec && inProgressIssues.length > 0) {
+      if (cues.classificationBasis !== 'unclassified' && inProgressIssues.length > 0) {
         if (version === undefined || modifiedMs === undefined || modifiedIso === undefined) {
           pageNotEvaluated = true;
           evaluations.push({
+            ...commonMeta,
             ruleId: DECISION_CHANGED_AFTER_WORK_RULE_ID,
-            targetId: entry.pageId,
-            targetLabel: pageTitle,
-            cues: cues.cues,
             outcome: 'not-evaluated',
             reason:
               'Confluence page version or modification timestamp is unavailable to compare against active In Progress work.',
@@ -291,19 +461,27 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
           const missingTimes = withTimes.filter((item) => item.ms === undefined);
 
           const firstMatch = changedAfterWork[0];
-          if (firstMatch) {
+          if (firstMatch && firstMatch.ms !== undefined) {
             pageMatched = true;
             suppressedStalePageIds.push(entry.pageId);
             const matchedIssues = changedAfterWork.map((item) => item.issue);
             const issueKeys = matchedIssues.map((issue) => issue.key);
             const evidenceLinks = [pageEvidence, ...matchedIssues.map(issueEvidence)];
+            const classCue = pickPrimaryCue(cues.cues, 'classification');
+            const cueLocation = formatCueLocation(classCue, cues.classificationBasis);
+            const postWorkNums = versionHistory.postWorkVersionNumbers(firstMatch.ms);
+            const postWorkSuffix =
+              postWorkNums.length > 1
+                ? ` Post-work versions observed in history: v${postWorkNums.join(', v')}.`
+                : '';
+
             const finding: RiskFinding = {
               id: `${DECISION_CHANGED_AFTER_WORK_RULE_ID}:${entry.pageId}`,
               ruleId: DECISION_CHANGED_AFTER_WORK_RULE_ID,
               type: 'decision-drift',
               severity: 'medium',
               title: `Decision or specification changed after work began: ${pageTitle} (${entry.pageId})`,
-              explanation: `Explicit decision/specification page ${pageTitle} reached v${version} (${modifiedIso}) after In Progress issue ${firstMatch.issue.key} was last updated (${firstMatch.iso}).`,
+              explanation: `Explicit ${cues.classificationBasis} page ${pageTitle} reached v${version} (${modifiedIso}), classified via ${cueLocation}, after In Progress issue ${issueKeys.join(', ')} was last updated (${firstMatch.issue.key} at ${firstMatch.iso}).${postWorkSuffix}`,
               evidence: evidenceLinks,
               affectedObjects: [pageTitle, ...issueKeys],
               recommendedAction: `Review v${version} edits on ${pageTitle} and align implementation or acceptance criteria on ${issueKeys.join(', ')}.`,
@@ -311,20 +489,20 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
               detectedAt: entry.collectedAt,
             };
             evaluations.push({
+              ...commonMeta,
               ruleId: DECISION_CHANGED_AFTER_WORK_RULE_ID,
-              targetId: entry.pageId,
-              targetLabel: pageTitle,
-              cues: cues.cues,
+              versionHistory: {
+                ...versionHistory.summary,
+                ...(postWorkNums.length > 0 ? { postWorkVersions: postWorkNums } : {}),
+              },
               outcome: 'match',
               finding,
             });
           } else if (missingTimes.length > 0) {
             pageNotEvaluated = true;
             evaluations.push({
+              ...commonMeta,
               ruleId: DECISION_CHANGED_AFTER_WORK_RULE_ID,
-              targetId: entry.pageId,
-              targetLabel: pageTitle,
-              cues: cues.cues,
               outcome: 'not-evaluated',
               reason: `Referencing In Progress Jira issue (${missingTimes.map((m) => m.issue.key).join(', ')}) lacks an update timestamp.`,
             });
@@ -332,12 +510,20 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
         }
       }
 
+      if (versionHistory.historyUnavailableReason) {
+        pageNotEvaluated = true;
+        evaluations.push({
+          ...commonMeta,
+          ruleId: DECISION_DRIFT_RULE_ID,
+          outcome: 'not-evaluated',
+          reason: versionHistory.historyUnavailableReason,
+        });
+      }
+
       if (!pageMatched && !pageNotEvaluated) {
         evaluations.push({
+          ...commonMeta,
           ruleId: DECISION_DRIFT_RULE_ID,
-          targetId: entry.pageId,
-          targetLabel: pageTitle,
-          cues: cues.cues,
           outcome: 'no-match',
         });
       }

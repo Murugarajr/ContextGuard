@@ -171,3 +171,13 @@
 **Reason:** Preserves fail-closed `not-evaluated` behavior whenever evidence is uncollected/partial/truncated, prevents double-deductions across `stale-requirement` and `dependency-not-ready`, and keeps LLM claim extraction clearly separated behind future explicit approval.
 
 **Consequences:** Tested locally via Vitest; requires explicit patch deployment approval to live-verify on `contextguard-dev.atlassian.net`.
+
+## 2026-12-08 — Phase 4 Increment 2: deterministic decision-drift precision and version-history awareness
+
+**Context:** Live `5.2.0` verification proved Increment 1 worked cleanly over basic titles, labels, and fallback text lines, but Confluence pages can also express status and document type through ADF status macros, Page Properties (`details`) macros, metadata tables, explicit ADF headings, and `/versions` history metadata, while generic prose or quoted/historical mentions require stronger false-positive guards.
+
+**Decision:** Add bounded ADF metadata extraction (`src/shared/context/adfMetadata.ts`), prioritize structured Confluence metadata (Page Properties/tables → status macros → labels → explicit title cues → ADF headings) ahead of the retained bounded text-marker fallback (`src/shared/drift/pageCues.ts`), sanitize version-comment status markers without storing raw comments or `authorId` in `ConfluenceCollector`, record explicit `pageVersion`/`location`/`structured`/`pageClassification` provenance separately on `DriftEvaluation` (keeping `ConfluencePageData.classification` strictly `'unverified'`), exclude `blockquote`/`codeBlock`/quoted/historical/negated text and generic common-word pages, and mark unavailable/partial `/versions` metadata `not-evaluated` without crawling older page bodies or changing scopes/scoring.
+
+**Reason:** Raises precision on real Confluence ADRs/specs, eliminates false positives from quoted/historical examples and casual wording, enriches operator explanations with page version, timestamp, cue location, affected Jira keys, and earliest superseded version when present in version metadata, and preserves `manifest.yml`, Forge KVS snapshots, and scoring invariants.
+
+**Consequences:** Tested locally via Vitest and production build checks; live deployment and site verification on `contextguard-dev.atlassian.net` remain pending explicit approval.

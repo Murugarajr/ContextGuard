@@ -1,16 +1,27 @@
 import type { SnapshotCompareResult } from './snapshot';
 import type { RiskFinding } from './risk';
 
-export type DecisionCueKind = 'title-cue' | 'label-cue' | 'heading-cue' | 'status-marker';
+export type DecisionCueKind =
+  'title-cue' | 'label-cue' | 'heading-cue' | 'page-property' | 'status-macro' | 'status-marker';
+
+export type DecisionCueSourceField =
+  'title' | 'labels' | 'headings' | 'page-properties' | 'status-macro' | 'content';
 
 export type DecisionCueProvenance = {
   kind: DecisionCueKind;
   matchedText: string;
-  sourceField: 'title' | 'content' | 'labels';
+  sourceField: DecisionCueSourceField;
+  role?: 'classification' | 'lifecycle-status';
+  location?: string;
+  pageVersion?: number;
+  structured?: boolean;
 };
+
+export type PageClassificationBasis = 'decision' | 'requirement' | 'unclassified';
 
 export type PageCueExtraction = {
   isDecisionOrSpec: boolean;
+  classificationBasis: PageClassificationBasis;
   supersededStatus?: 'superseded' | 'deprecated' | 'rejected';
   cues: DecisionCueProvenance[];
   contentScanned: boolean;
@@ -20,11 +31,24 @@ export type PageCueExtraction = {
 export type DriftRuleId =
   'decision-superseded' | 'decision-changed-after-work' | 'done-work-unready-dependency';
 
+export type PageVersionHistorySummary = {
+  availability: 'available' | 'partial' | 'unavailable' | 'not-requested';
+  currentVersion?: number;
+  inspectedVersions: number[];
+  firstSupersededVersion?: number;
+  firstSupersededAt?: string;
+  postWorkVersions?: number[];
+  statusTransitionNote?: string;
+};
+
 export type DriftEvaluation = {
   ruleId: DriftRuleId | 'decision-drift';
   targetId: string;
   targetLabel?: string;
+  pageVersion?: number;
+  pageClassification?: PageClassificationBasis;
   cues?: DecisionCueProvenance[];
+  versionHistory?: PageVersionHistorySummary;
 } & (
   | { outcome: 'match'; finding: RiskFinding }
   | { outcome: 'no-match' }

@@ -1,5 +1,6 @@
 import type { ContextField } from './release';
 import type { EvidenceLink } from './evidence';
+import type { ConfluenceList, ConfluenceStructuredMetadata, ConfluenceVersion } from './confluence';
 
 /** A contract for Phase 4; no claim extraction is performed by Phase 2. */
 export type DecisionClaim = {
@@ -25,6 +26,8 @@ export type ConfluencePage = {
   classification: 'unverified' | 'explicit-decision' | 'explicit-requirement';
   classificationEvidence: EvidenceLink[];
   evidence: EvidenceLink[];
+  structuredMetadata?: ConfluenceStructuredMetadata;
+  versions?: ConfluenceList<ConfluenceVersion>;
 };
 
 export type DecisionRecord = ConfluencePage & {

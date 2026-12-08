@@ -1,4 +1,6 @@
 import { extractJiraText } from '../../shared/context/adfText';
+import { extractConfluenceStructuredMetadata } from '../../shared/context/adfMetadata';
+import { parseVersionStatusCue } from '../../shared/drift/pageCues';
 import {
   CONFLUENCE_LIMITS,
   RELEASE_CONFLUENCE_PAGE_CAP,
@@ -177,6 +179,10 @@ export class ConfluenceCollector {
           ? { state: 'unavailable', reason: 'malformed' }
           : extractJiraText(document, document !== undefined);
     }
+    const structuredMetadata =
+      document !== undefined && document !== null && document !== false
+        ? extractConfluenceStructuredMetadata(document)
+        : undefined;
     const evidence = (
       endpoint: PageProvenance['endpoint'],
       collectedAt: string,
@@ -198,6 +204,7 @@ export class ConfluenceCollector {
           raw.ownerId === null ? { state: 'available', value: null } : textField(raw.ownerId),
         content,
         classification: 'unverified',
+        ...(structuredMetadata ? { structuredMetadata } : {}),
       },
     };
     const labels = await this.list(
@@ -218,9 +225,15 @@ export class ConfluenceCollector {
       (value) => {
         const entry = object(value),
           number = numberField(entry?.number);
-        return number.state === 'available'
-          ? { number: number.value, createdAt: dateField(entry?.createdAt) }
-          : undefined;
+        if (number.state !== 'available') return undefined;
+        const versionCue = parseVersionStatusCue(entry?.message);
+        return {
+          number: number.value,
+          createdAt: dateField(entry?.createdAt),
+          ...(versionCue
+            ? { statusCue: versionCue.status, statusCueText: versionCue.matchedText }
+            : {}),
+        };
       },
       (item) => String(item.number),
       evidence,

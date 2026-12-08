@@ -26,6 +26,32 @@ export type PageProvenance = {
   endpoint: 'page' | 'labels' | 'versions';
   collectedAt: string;
 };
+export type ConfluencePageProperty = {
+  key: string;
+  value: string;
+  source: 'page-properties-macro' | 'table';
+  statusMacros: string[];
+};
+
+export type ConfluenceHeading = {
+  level: number;
+  text: string;
+};
+
+export type ConfluenceStatusMacro = {
+  text: string;
+  color?: string;
+  location: 'body' | 'heading' | 'table';
+};
+
+export type ConfluenceStructuredMetadata = {
+  headings: ConfluenceHeading[];
+  pageProperties: ConfluencePageProperty[];
+  statusMacros: ConfluenceStatusMacro[];
+  proseLines: string[];
+  truncated: boolean;
+};
+
 export type ConfluencePageData = {
   title: ContextField<string>;
   version: ContextField<number>;
@@ -33,10 +59,13 @@ export type ConfluencePageData = {
   modifiedAt: ContextField<string>;
   content: DescriptionText | { state: 'unavailable'; reason: 'limit' };
   classification: 'unverified';
+  structuredMetadata?: ConfluenceStructuredMetadata;
 };
 export type ConfluenceVersion = {
   number: number;
   createdAt: ContextField<string>;
+  statusCue?: 'superseded' | 'deprecated' | 'rejected';
+  statusCueText?: string;
 };
 export type ConfluenceList<T> =
   | { state: 'not-requested' }

@@ -1,8 +1,16 @@
 # ContextGuard implementation status
 
-Updated: 2026-12-07. Specifications: `docs/implementation_plan.md` and `docs/codex_implementation_prompt.md`.
+Updated: 2026-12-08. Specifications: `docs/implementation_plan.md` and `docs/codex_implementation_prompt.md`.
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
+
+## Phase 4 Increment 2 — Deterministic decision-drift precision & version history — 2026-12-08 (local; deployed baseline remains 5.2.0)
+
+Implemented Increment 2 of Phase 4 locally over already-collected Confluence and Jira evidence (zero `manifest.yml`, scope, snapshot-schema, external LLM, crawling, or deployment changes):
+
+- **Structured ADF & version extraction (`src/shared/context/adfMetadata.ts`, `src/backend/collectors/confluence.collector.ts`, `src/shared/context/releaseContext.ts`):** Extracted bounded Confluence Page Properties (`details` macro / metadata tables), native/extension `status` macros, explicit ADF headings, and sanitized non-quoted prose lines during existing page collection while excluding `blockquote`, `codeBlock`, and `@mention` user identities; added sanitized lifecycle `statusCue` extraction from `/versions` metadata without exposing raw comments or `authorId`.
+- **Precision cues, provenance & false-positive controls (`src/shared/types/drift.ts`, `src/shared/drift/pageCues.ts`, `src/shared/drift/decisionDrift.ts`):** Prioritized structured metadata (`page-properties` → `status-macro` → `labels` → explicit `title` tags → `headings`) ahead of bounded content fallback; preserved cue provenance (`sourceField`, `location`, `matchedText`, `pageVersion`, `structured`, `role`) and separate `pageClassification` (`decision` | `requirement` | `unclassified`) in `DriftEvaluation` while keeping `ConfluencePageData.classification` strictly `'unverified'`; filtered generic common-word titles/prose, quoted/code/historical/negated text, v1 pages, pre-work edits, and ordinary requirement pages without lifecycle markers.
+- **Version history & explanations (`src/shared/drift/decisionDrift.ts`, `src/shared/risk/engine.ts`, [DecisionDriftPanel](file:///Users/ohm/Documents/projects/sbox/ContextGuard/src/frontend/components/DecisionDriftPanel.tsx)):** Identified earliest superseded versions and post-work version sequences from already-collected `/versions` metadata, marked unavailable/partial version history `not-evaluated` without crawling additional bodies, enriched explanations with page version, timestamp, cue location, affected Jira issues, and version-history notes, and added a collapsible cue provenance & version-history disclosure in [DecisionDriftPanel](file:///Users/ohm/Documents/projects/sbox/ContextGuard/src/frontend/components/DecisionDriftPanel.tsx). Preserved all existing rules, scoring (`−15`, `−10`, `0`), overlap suppression, and `not-evaluated` semantics. Tested locally via `npm run check`; live deployment and verification on `contextguard-dev.atlassian.net` remain pending explicit approval.
 
 ## Phase 4 Increment 1 — Deterministic decision-drift foundations — 2026-12-08 (deployed to `development` as 5.2.0, commit `6a23162`, live-verified)
 
@@ -1158,6 +1166,7 @@ The existing `jira.collector.ts` is a working release collector. The 2026-11-07 
 ## Phase 4 — Decision-drift engine
 
 - [x] Implement deterministic Phase 4 read-only decision-drift foundations (`src/shared/drift/pageCues.ts`, `decisionDrift.ts`, `snapshotDrift.ts`, `DecisionDriftPanel.tsx`, and `SnapshotComparison.tsx` commitment drift callout; `decision-superseded` `−15`, `decision-changed-after-work` `−10` suppressing overlapping `stale-requirement` `−5`, `done-work-unready-dependency` `0`, fail-closed `not-evaluated` handling) without new scopes or external LLMs; deployed as `5.2.0` (`6a23162`) and live-verified on `contextguard-dev.atlassian.net`.
+- [x] Implement deterministic Phase 4 Increment 2 precision improvements (`src/shared/context/adfMetadata.ts`, structured Page Properties / status macro / heading / label / version-history provenance, false-positive controls, fail-closed unavailable/partial version-history handling, enriched explanations, and `DecisionDriftPanel` provenance disclosures) locally without new scopes, Confluence crawling, or external LLMs; pending live verification.
 - [ ] Extract LLM claims through a strict validated schema and preserve source metadata.
 - [ ] Compare versions for added, removed, changed, and contradictory claims.
 - [ ] Match implementation through deterministic links, semantic candidates, and LLM verification.

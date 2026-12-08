@@ -1,5 +1,6 @@
 import type { ReleaseIssue } from './release';
 import type { EvidenceLink } from './evidence';
+import type { DriftEvaluation } from './drift';
 
 /** General Phase 3 contract; defining it does not enable additional rules or scoring. */
 export type RiskFinding = {
@@ -167,4 +168,5 @@ export type ReleaseRiskReport = {
   unavailableSources: UnavailableSourceNote[];
   isPartialAssessment: boolean;
   assessedAt: string;
+  driftEvaluations?: DriftEvaluation[];
 };

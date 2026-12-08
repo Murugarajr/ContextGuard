@@ -75,6 +75,10 @@ export function toConfluenceSourceResult(
         classification: 'unverified',
         classificationEvidence: [],
         evidence: [evidenceLink],
+        ...(entry.data.structuredMetadata
+          ? { structuredMetadata: entry.data.structuredMetadata }
+          : {}),
+        versions: entry.versions,
       });
     } else {
       hasUnavailableOrFailed = true;

@@ -415,5 +415,6 @@ export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport 
     unavailableSources,
     isPartialAssessment: notEvaluatedItems.length > 0 || unavailableSources.length > 0,
     assessedAt: context.collectionWindow.lastCollectedAt,
+    driftEvaluations: driftReport.evaluations,
   };
 }
