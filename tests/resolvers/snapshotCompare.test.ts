@@ -95,6 +95,21 @@ async function comparison(compare: () => Promise<unknown>): Promise<SnapshotComp
   return result.data.comparison;
 }
 
+const IDENTITY_FIELDS = new Set(['id', 'key', 'issueId', 'issueKey', 'objectKey']);
+
+/** Collects every string value held under an issue-identity field anywhere in `value`. */
+function identityValues(value: unknown, found: string[] = []): string[] {
+  if (Array.isArray(value)) {
+    for (const item of value) identityValues(item, found);
+  } else if (value && typeof value === 'object') {
+    for (const [name, child] of Object.entries(value)) {
+      if (IDENTITY_FIELDS.has(name) && typeof child === 'string') found.push(child);
+      else identityValues(child, found);
+    }
+  }
+  return found;
+}
+
 const storeCalls = (store: ReturnType<typeof memoryStore>['store']) => ({
   create: store.create.mock.calls.length,
   read: store.read.mock.calls.length,
@@ -221,22 +236,46 @@ describe('snapshot comparison: coverage and visibility', () => {
     expect(text).not.toContain('PAY-10');
   });
 
-  it('counts saved issues the viewer can no longer see, without returning any of their content', async () => {
-    const { jira, compare } = await savedSnapshot([
-      jiraIssue('101'),
-      jiraIssue('102', { summary: 'SENTINELHIDDENSUMMARY', labels: ['release-blocker'] }),
-    ]);
-    vi.mocked(jira.search).mockResolvedValueOnce({ issues: [jiraIssue('101')], isLast: true });
-    // A complete, empty result: the missing saved issue is no longer visible.
-    vi.mocked(jira.searchIds).mockResolvedValueOnce({ issues: [], isLast: true });
-    const result = await comparison(compare);
-    expect(result.hiddenCount).toBe(1);
-    expect(result.removed).toEqual([]);
-    const text = JSON.stringify(result);
-    expect(text).not.toContain('SENTINELHIDDENSUMMARY');
-    expect(text).not.toContain('PAY-102');
-    expect(text).not.toContain('999');
-  });
+  // The current-side collection is stamped with the real clock, so the hidden-issue assertions must
+  // not depend on numeric substrings. The pinned times cover the old `.999` flake and a millisecond
+  // value equal to the hidden issue's ID (`102`).
+  it.each(['2026-12-08T09:59:59.999Z', '2026-12-08T09:59:59.102Z'])(
+    'counts saved issues the viewer can no longer see, without returning any of their content (clock %s)',
+    async (clock) => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(clock));
+      try {
+        const { jira, compare } = await savedSnapshot([
+          jiraIssue('101'),
+          jiraIssue('102', { summary: 'SENTINELHIDDENSUMMARY', labels: ['release-blocker'] }),
+        ]);
+        // The visible issue changed, so the comparison carries its identity fields; this keeps the
+        // hidden-identity check below from passing vacuously.
+        vi.mocked(jira.search).mockResolvedValueOnce({
+          issues: [jiraIssue('101', { summary: 'Visible summary updated' })],
+          isLast: true,
+        });
+        // A complete, empty result: the missing saved issue is no longer visible.
+        vi.mocked(jira.searchIds).mockResolvedValueOnce({ issues: [], isLast: true });
+        const result = await comparison(compare);
+        expect(result.hiddenCount).toBe(1);
+        expect(result.removed).toEqual([]);
+        expect(result.changed).toHaveLength(1);
+        const text = JSON.stringify(result);
+        expect(text).not.toContain('SENTINELHIDDENSUMMARY');
+        expect(text).not.toContain('PAY-102');
+        expect(text).not.toContain('release-blocker');
+        // The hidden issue's stable identity must not appear in any identity field.
+        const identities = identityValues(result);
+        expect(identities).toContain('101');
+        expect(identities).toContain('PAY-101');
+        expect(identities).not.toContain('102');
+        expect(identities).not.toContain('PAY-102');
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('returns no assignee, account ID, email, description or comment from the current side', async () => {
     const { jira, compare } = await savedSnapshot([]);
