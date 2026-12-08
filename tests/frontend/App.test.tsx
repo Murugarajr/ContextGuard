@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { invoke, router } from '@forge/bridge';
 import App from '../../src/frontend/App';
@@ -1091,5 +1091,199 @@ describe('project page', () => {
         name: 'Stale requirement page: Legacy Payment Spec (229702)',
       }),
     ).toBeNull();
+  });
+
+  describe('suppressed stale-requirement disclosure', () => {
+    const time = '2026-12-08T19:00:00.000Z';
+    const PAGE = '4456449';
+    const TITLE = 'ADR-80 Multi-Issue Drift Regression Check';
+    const acceptanceCriteria = {
+      type: 'doc',
+      version: 1,
+      content: [
+        {
+          type: 'heading',
+          attrs: { level: 2 },
+          content: [{ type: 'text', text: 'Acceptance criteria' }],
+        },
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'Refund batches use idempotent identifiers end to end.' },
+          ],
+        },
+      ],
+    };
+    const releaseIssue = (
+      id: string,
+      key: string,
+      statusCategory: 'done' | 'indeterminate',
+      updated: string,
+    ) => ({
+      ...blockerIssue,
+      id,
+      key,
+      url: `/browse/${key}`,
+      status: statusCategory === 'done' ? 'Done' : 'In Progress',
+      statusCategory,
+      updatedAt: updated,
+      labels: { state: 'available' as const, value: [] },
+      collectedAt: time,
+      descriptionReferences: referencesFor(adfDocument(textLink(pageUrl(PAGE)))),
+      jiraContext: normalizeJiraContext(
+        { description: acceptanceCriteria, issuelinks: [], updated },
+        key,
+        time,
+      ),
+    });
+    const at = <T,>(value: T) => ({ state: 'available', value });
+
+    function confluenceFor(
+      referencedBy: Array<{ id: string; key: string }>,
+      modifiedAt: string,
+      version: number,
+    ) {
+      return {
+        ok: true,
+        data: {
+          state: 'completed',
+          collectedAt: time,
+          totalReferences: 1,
+          fetchedCount: 1,
+          cappedCount: 0,
+          jiraHasMore: false,
+          jiraDescriptionsPartial: false,
+          pageStates: [
+            {
+              state: 'collected',
+              pageId: PAGE,
+              url: `/wiki/pages/viewpage.action?pageId=${PAGE}`,
+              referencedBy: referencedBy.map((item) => ({
+                issueId: item.id,
+                issueKey: item.key,
+                issueUrl: `/browse/${item.key}`,
+                collectedAt: time,
+              })),
+              collectedAt: time,
+              data: {
+                title: at(TITLE),
+                version: at(version),
+                ownerId: at('owner-1'),
+                modifiedAt: at(modifiedAt),
+                content: { state: 'available', text: '## Decision\nUse batches.', reasons: [] },
+                classification: 'unverified',
+              },
+              labels: { state: 'not-requested' },
+              versions: {
+                state: 'available',
+                items: [
+                  { number: 3, createdAt: at('2026-12-08T18:54:42.979Z') },
+                  { number: 2, createdAt: at('2026-12-08T18:54:32.690Z') },
+                  { number: 1, createdAt: at('2026-12-08T18:53:59.618Z') },
+                ].slice(3 - version),
+                evidence: [],
+                coverage: { pagesRetrieved: 1, hasMore: false, scope: 'visible-page-versions' },
+                reasons: [],
+              },
+            },
+          ],
+        },
+      };
+    }
+
+    function pageWith(issuesOnPage: ReturnType<typeof releaseIssue>[]) {
+      return {
+        ok: true,
+        data: {
+          ...blockerContext,
+          release,
+          collectedAt: time,
+          issues: issuesOnPage,
+          coverage: {
+            ...blockerContext.coverage,
+            uniqueIssuesLoaded: issuesOnPage.length,
+            firstCollectedAt: time,
+            lastCollectedAt: time,
+          },
+        },
+      };
+    }
+
+    async function collect() {
+      render(<App />);
+      await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:42');
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Collect referenced Confluence pages' }),
+      );
+      await screen.findByRole('button', { name: 'Refresh referenced Confluence pages' });
+    }
+
+    it('discloses a stale match suppressed by the stronger decision-change finding', async () => {
+      const done = releaseIssue('201', 'PAY-201', 'done', '2026-12-08T18:54:13.304Z');
+      const work = releaseIssue('202', 'PAY-202', 'indeterminate', '2026-12-08T18:54:27.875Z');
+      vi.mocked(invoke)
+        .mockResolvedValueOnce(options)
+        .mockResolvedValueOnce(pageWith([done, work]))
+        .mockResolvedValueOnce(
+          confluenceFor(
+            [
+              { id: '201', key: 'PAY-201' },
+              { id: '202', key: 'PAY-202' },
+            ],
+            '2026-12-08T18:54:42.979Z',
+            3,
+          ),
+        );
+      await collect();
+
+      // Score is unchanged: one −10 decision-change deduction, no −5 stale deduction.
+      expect(screen.getByRole('heading', { name: 'Release confidence: 90 / 100' })).toBeTruthy();
+      const staleness = screen.getByRole('region', { name: 'Requirements staleness check' });
+      expect(staleness.textContent).toContain(
+        'Requirements staleness: 1 evaluated · 0 not evaluated · 1 suppressed (cap: 5 referenced pages)',
+      );
+      expect(staleness.textContent).not.toContain('No stale requirement pages detected');
+      expect(
+        within(staleness).queryByRole('heading', { name: /Stale requirement page/ }),
+      ).toBeNull();
+      const note = within(staleness).getByRole('note', {
+        name: 'Suppressed stale requirement matches',
+      });
+      expect(note.textContent).toContain(
+        '1 stale requirement match was suppressed because a stronger decision-change finding applies to the same page.',
+      );
+      expect(note.textContent).toContain('Not deducted (−5 pts).');
+
+      await userEvent.click(within(note).getByRole('button', { name: `${TITLE} (${PAGE})` }));
+      expect(router.open).toHaveBeenCalledWith(`/wiki/pages/viewpage.action?pageId=${PAGE}`);
+
+      const strongerTitle = `Decision or specification changed after work began: ${TITLE} (${PAGE})`;
+      await userEvent.click(within(note).getByRole('button', { name: strongerTitle }));
+      const strongerCard = screen.getByRole('heading', { name: strongerTitle }).closest('li');
+      expect(strongerCard).toBeTruthy();
+      expect(document.activeElement).toBe(strongerCard);
+    });
+
+    it('keeps "No stale requirement pages detected" only when nothing matched', async () => {
+      // The page was last changed before both issues' updates: no stale match, no drift.
+      const done = releaseIssue('201', 'PAY-201', 'done', '2026-12-08T18:54:13.304Z');
+      vi.mocked(invoke)
+        .mockResolvedValueOnce(options)
+        .mockResolvedValueOnce(pageWith([done]))
+        .mockResolvedValueOnce(
+          confluenceFor([{ id: '201', key: 'PAY-201' }], '2026-12-08T18:53:59.618Z', 1),
+        );
+      await collect();
+
+      expect(screen.getByRole('heading', { name: 'Release confidence: 100 / 100' })).toBeTruthy();
+      const staleness = screen.getByRole('region', { name: 'Requirements staleness check' });
+      expect(staleness.textContent).toContain(
+        'No stale requirement pages detected within the 90-day or post-completion policy.',
+      );
+      expect(staleness.textContent).not.toContain('suppressed');
+      expect(
+        within(staleness).queryByRole('note', { name: 'Suppressed stale requirement matches' }),
+      ).toBeNull();
+    });
   });
 });

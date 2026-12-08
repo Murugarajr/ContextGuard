@@ -7,6 +7,7 @@ import { IssueContextDetails } from './components/IssueContextDetails';
 import { BlockerFindings } from './components/BlockerFindings';
 import { ConfidenceHeader } from './components/ConfidenceHeader';
 import { RiskCard } from './components/RiskCard';
+import { SuppressedStaleMatches } from './components/SuppressedStaleMatches';
 import { ReleaseSelector } from './components/ReleaseSelector';
 import { ReleaseSnapshots } from './components/ReleaseSnapshots';
 import { useReleaseContext } from './hooks/useReleaseContext';
@@ -187,6 +188,7 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
   const staleSummary = riskReport?.ruleSummaries.find(
     (summary) => summary.ruleId === STALE_REQUIREMENT_RULE_ID,
   );
+  const staleSuppressed = riskReport?.suppressedFindings ?? [];
   const staleUnevaluated =
     riskReport?.notEvaluatedItems.filter((item) => item.ruleId === STALE_REQUIREMENT_RULE_ID) ?? [];
   const dependencyFindings =
@@ -304,8 +306,10 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
                   <h3>Requirements staleness check</h3>
                   <p className="muted">
                     Requirements staleness: {staleSummary.evaluatedCount} evaluated ·{' '}
-                    {staleSummary.notEvaluatedCount} not evaluated (cap:{' '}
-                    {RELEASE_CONFLUENCE_PAGE_CAP} referenced pages)
+                    {staleSummary.notEvaluatedCount} not evaluated
+                    {staleSuppressed.length > 0 &&
+                      ` · ${staleSuppressed.length} suppressed`} (cap: {RELEASE_CONFLUENCE_PAGE_CAP}{' '}
+                    referenced pages)
                   </p>
                 </div>
                 <button disabled={confluence.loading} onClick={() => void confluence.collect()}>
@@ -326,7 +330,7 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
                     <RiskCard key={finding.id} finding={finding} openEvidence={openIssue} />
                   ))}
                 </ul>
-              ) : staleSummary.evaluatedCount > 0 ? (
+              ) : staleSuppressed.length > 0 ? null : staleSummary.evaluatedCount > 0 ? (
                 <p>
                   No stale requirement pages detected within the 90-day or post-completion policy.
                 </p>
@@ -339,6 +343,7 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
               ) : (
                 <p>No collected Confluence pages could be evaluated for staleness.</p>
               )}
+              <SuppressedStaleMatches items={staleSuppressed} openEvidence={openIssue} />
               {staleUnevaluated.length > 0 && (
                 <details className="unevaluated-issues">
                   <summary>

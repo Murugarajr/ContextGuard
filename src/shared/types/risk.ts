@@ -160,6 +160,20 @@ export type UnavailableSourceNote = {
   message: string;
 };
 
+/**
+ * A rule match that was detected but deliberately not deducted because a stronger finding covers the
+ * same target (today: a `stale-requirement` page also matched by `decision-changed-after-work`).
+ * Computed in memory for disclosure only; never scored and never persisted.
+ */
+export type SuppressedFinding = {
+  /** The suppressed match exactly as its rule produced it (its `scoreImpact` is not applied). */
+  finding: RiskFinding;
+  pageId: string;
+  pageTitle?: string;
+  /** The stronger finding that applies to the same page and carries the deduction instead. */
+  suppressedBy: Pick<RiskFinding, 'id' | 'ruleId' | 'title' | 'scoreImpact'>;
+};
+
 export type ReleaseRiskReport = {
   baseScore: number;
   confidenceScore: number;
@@ -173,4 +187,6 @@ export type ReleaseRiskReport = {
   isPartialAssessment: boolean;
   assessedAt: string;
   driftEvaluations?: DriftEvaluation[];
+  /** Matches withheld from scoring to avoid double deduction; disclosure only. */
+  suppressedFindings?: SuppressedFinding[];
 };

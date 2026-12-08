@@ -6,11 +6,16 @@ import type {
   ReleaseRiskReport,
   RiskFinding,
   RuleEvaluationSummary,
+  SuppressedFinding,
   UnavailableSourceNote,
 } from '../types/risk';
 import { sourceHasData } from '../context/releaseContext';
 import { DEPENDENCY_READINESS_RULE_ID, evaluateDependencyReadiness } from './dependencyReadiness';
-import { DECISION_DRIFT_RULE_ID, evaluateDecisionDrift } from '../drift/decisionDrift';
+import {
+  DECISION_CHANGED_AFTER_WORK_RULE_ID,
+  DECISION_DRIFT_RULE_ID,
+  evaluateDecisionDrift,
+} from '../drift/decisionDrift';
 import { evaluateMissingAcceptanceCriteria, MISSING_AC_RULE_ID } from './missingAcceptanceCriteria';
 import { evaluateOpenBlockersDetailed } from './openBlockers';
 import { evaluateStaleRequirements, STALE_REQUIREMENT_RULE_ID } from './staleRequirements';
@@ -268,6 +273,30 @@ export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport 
   const activeStaleFindings = staleReport.findings.filter(
     (finding) => !suppressedStaleFindingIds.has(finding.id),
   );
+  // Disclosure only: the suppressed stale matches and the drift finding that covers each page.
+  // Scoring above uses `activeStaleFindings` and is unaffected.
+  const suppressedFindings: SuppressedFinding[] = staleReport.evaluations.flatMap((evaluation) => {
+    if (evaluation.outcome !== 'match' || !suppressedStaleFindingIds.has(evaluation.finding.id)) {
+      return [];
+    }
+    const stronger = driftReport.findings.find(
+      (finding) => finding.id === `${DECISION_CHANGED_AFTER_WORK_RULE_ID}:${evaluation.pageId}`,
+    );
+    if (!stronger) return [];
+    return [
+      {
+        finding: evaluation.finding,
+        pageId: evaluation.pageId,
+        ...(evaluation.pageTitle ? { pageTitle: evaluation.pageTitle } : {}),
+        suppressedBy: {
+          id: stronger.id,
+          ruleId: stronger.ruleId,
+          title: stronger.title,
+          scoreImpact: stronger.scoreImpact,
+        },
+      },
+    ];
+  });
 
   const rawFindings: RiskFinding[] = [
     ...blockerReport.findings.map(blockerToRiskFinding),
@@ -417,5 +446,6 @@ export function evaluateReleaseRisk(context: ReleaseContext): ReleaseRiskReport 
     isPartialAssessment: notEvaluatedItems.length > 0 || unavailableSources.length > 0,
     assessedAt: context.collectionWindow.lastCollectedAt,
     driftEvaluations: driftReport.evaluations,
+    suppressedFindings,
   };
 }

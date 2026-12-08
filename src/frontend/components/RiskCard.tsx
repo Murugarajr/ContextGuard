@@ -1,5 +1,10 @@
 import type { RiskFinding } from '../../shared/types/risk';
 
+/** Stable DOM id for a rendered finding, so other panels can link to it. */
+export function riskFindingDomId(findingId: string): string {
+  return `finding-${findingId.replace(/[^A-Za-z0-9_-]/g, '-')}`;
+}
+
 export function RiskCard({
   finding,
   openEvidence,
@@ -8,7 +13,12 @@ export function RiskCard({
   openEvidence: (url: string, label: string) => void;
 }) {
   return (
-    <li className="risk-card" data-severity={finding.severity}>
+    <li
+      className="risk-card"
+      data-severity={finding.severity}
+      id={riskFindingDomId(finding.id)}
+      tabIndex={-1}
+    >
       <div className="risk-card-header">
         <h4>{finding.title}</h4>
         <span className="risk-impact">
