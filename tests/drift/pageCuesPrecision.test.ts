@@ -780,12 +780,24 @@ describe('version-history awareness, false-positive controls, and engine integra
     expect(driftFinding?.explanation).toContain('v3 (2026-12-08T09:45:00.000Z)');
     expect(driftFinding?.explanation).toContain('Page Properties: Type');
     expect(driftFinding?.explanation).toContain('PAY-2');
-    expect(driftFinding?.explanation).toContain('Post-work versions observed in history: v2, v3.');
+    expect(driftFinding?.explanation).toContain(
+      'In Progress issue PAY-2 was last updated before the page change. PAY-2 last updated at 2026-12-08T08:30:00.000Z (post-work versions: v2, v3).',
+    );
     expect(report.driftEvaluations?.[0]).toMatchObject({
       targetId: '229702',
       pageClassification: 'decision',
       pageVersion: 3,
-      versionHistory: expect.objectContaining({ postWorkVersions: [2, 3] }),
+      versionHistory: expect.objectContaining({
+        postWorkVersions: [2, 3],
+        postWorkByIssue: [
+          {
+            issueKey: 'PAY-2',
+            issueUpdatedAt: '2026-12-08T08:30:00.000Z',
+            versions: [2, 3],
+            coverage: 'complete',
+          },
+        ],
+      }),
     });
   });
 });

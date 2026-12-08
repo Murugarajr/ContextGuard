@@ -133,6 +133,90 @@ describe('DecisionDriftPanel', () => {
     expect(openEvidence).toHaveBeenCalledWith('/browse/PAY-1', 'PAY-1');
   });
 
+  it('renders plural multi-issue changed-after-work explanations and per-issue post-work versions', async () => {
+    const pageId = '3964962';
+    const inProgress = (id: string, key: string, updatedAt: string) => ({
+      ...blockerIssue,
+      id,
+      key,
+      url: `/browse/${key}`,
+      status: 'In Progress',
+      statusCategory: 'indeterminate' as const,
+      labels: { state: 'available' as const, value: [] },
+      updatedAt,
+      descriptionReferences: referencesFor(document(textLink(pageUrl(pageId)))),
+    });
+    const pay158 = inProgress('158', 'PAY-158', '2026-12-08T12:22:19.416Z');
+    const pay159 = inProgress('159', 'PAY-159', '2026-12-08T12:26:25.884Z');
+    const at = (value: string) => ({ state: 'available' as const, value });
+    const confluence = toConfluenceSourceResult({
+      state: 'completed',
+      collectedAt,
+      totalReferences: 1,
+      fetchedCount: 1,
+      cappedCount: 0,
+      jiraHasMore: false,
+      jiraDescriptionsPartial: false,
+      pageStates: [
+        {
+          state: 'collected',
+          pageId,
+          url: `/wiki/pages/viewpage.action?pageId=${pageId}`,
+          referencedBy: [pay158, pay159].map((issue) => ({
+            issueId: issue.id,
+            issueKey: issue.key,
+            issueUrl: issue.url,
+            collectedAt,
+          })),
+          collectedAt,
+          data: {
+            title: at('ADR-63 Settlement Retry Policy'),
+            version: { state: 'available', value: 3 },
+            ownerId: at('owner-1'),
+            modifiedAt: at('2026-12-08T15:48:28.421Z'),
+            content: { state: 'available', text: '## Decision\nUse backoff.', reasons: [] },
+            classification: 'unverified',
+          },
+          labels: { state: 'not-requested' },
+          versions: {
+            state: 'available',
+            items: [
+              { number: 3, createdAt: at('2026-12-08T15:48:28.421Z') },
+              { number: 2, createdAt: at('2026-12-08T12:23:58.675Z') },
+              { number: 1, createdAt: at('2026-12-08T12:16:06.420Z') },
+            ],
+            evidence: [],
+            coverage: { pagesRetrieved: 1, hasMore: false, scope: 'visible-page-versions' },
+            reasons: [],
+          },
+        },
+      ],
+    });
+
+    const context = assembleReleaseContext(
+      { ...blockerContext, issues: [pay158, pay159] },
+      { confluence },
+    );
+    const report = evaluateReleaseRisk(context);
+
+    render(<DecisionDriftPanel report={report} context={context} openEvidence={vi.fn()} />);
+    const panel = screen.getByRole('region', { name: 'Decision drift check' });
+    expect(within(panel).getByText('−10 pts')).toBeTruthy();
+    expect(
+      within(panel).getByText(
+        /In Progress issues PAY-158 and PAY-159 were last updated before the page change\. PAY-158 last updated at 2026-12-08T12:22:19\.416Z \(post-work versions: v2, v3\); PAY-159 last updated at 2026-12-08T12:26:25\.884Z \(post-work version: v3\)\./,
+      ),
+    ).toBeTruthy();
+    expect(within(panel).queryByText(/was last updated \(PAY-158 at/)).toBeNull();
+
+    await userEvent.click(
+      within(panel).getByText(/Cue provenance and version history \(1 page inspected\)/),
+    );
+    expect(
+      within(panel).getByText(/Post-work versions by issue: PAY-158: v2, v3; PAY-159: v3\./),
+    ).toBeTruthy();
+  });
+
   it('discloses partial version history under Decision drift not evaluated', async () => {
     const pay1 = {
       ...blockerIssue,

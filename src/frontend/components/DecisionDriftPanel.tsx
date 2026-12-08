@@ -1,5 +1,5 @@
 import { sourceHasData } from '../../shared/context/releaseContext';
-import { DECISION_DRIFT_RULE_ID } from '../../shared/drift/decisionDrift';
+import { DECISION_DRIFT_RULE_ID, describePostWorkByIssue } from '../../shared/drift/decisionDrift';
 import type { ReleaseContext } from '../../shared/types/context';
 import type { DriftEvaluation } from '../../shared/types/drift';
 import type { ReleaseRiskReport } from '../../shared/types/risk';
@@ -123,6 +123,11 @@ export function DecisionDriftPanel({
                   ? item.versionHistory.statusTransitionNote
                   : `Version history: ${item.versionHistory.availability} (${item.versionHistory.inspectedVersions.length} version entries)`
                 : undefined;
+              const postWorkByIssue = item.versionHistory?.postWorkByIssue;
+              const postWorkSummary =
+                postWorkByIssue && postWorkByIssue.length > 0
+                  ? `Post-work versions by issue: ${describePostWorkByIssue(postWorkByIssue)}`
+                  : undefined;
               return (
                 <li key={`prov:${item.targetId}`}>
                   <strong>
@@ -132,6 +137,7 @@ export function DecisionDriftPanel({
                   {item.pageClassification && ` · Drift basis: ${item.pageClassification}`} —{' '}
                   {cuesSummary}
                   {versionSummary && `. ${versionSummary}`}
+                  {postWorkSummary && `. ${postWorkSummary}.`}
                 </li>
               );
             })}

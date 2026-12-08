@@ -31,13 +31,29 @@ export type PageCueExtraction = {
 export type DriftRuleId =
   'decision-superseded' | 'decision-changed-after-work' | 'done-work-unready-dependency';
 
+/**
+ * Page versions created after one affected In Progress issue was last updated.
+ * `coverage` is `complete` only when every collected version entry carried a valid timestamp and
+ * the version listing was not bounded; otherwise the list may be incomplete (`partial`) or could
+ * not be derived at all (`unavailable`).
+ */
+export type PostWorkIssueVersions = {
+  issueKey: string;
+  issueUpdatedAt: string;
+  versions: number[];
+  coverage: 'complete' | 'partial' | 'unavailable';
+};
+
 export type PageVersionHistorySummary = {
   availability: 'available' | 'partial' | 'unavailable' | 'not-requested';
   currentVersion?: number;
   inspectedVersions: number[];
   firstSupersededVersion?: number;
   firstSupersededAt?: string;
+  /** Union of post-work versions across all affected issues (versions after the earliest update). */
   postWorkVersions?: number[];
+  /** Per-issue post-work versions; each issue is compared against its own last-updated time. */
+  postWorkByIssue?: PostWorkIssueVersions[];
   statusTransitionNote?: string;
 };
 

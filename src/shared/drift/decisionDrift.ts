@@ -7,6 +7,7 @@ import type {
   DriftReport,
   PageCueExtraction,
   PageVersionHistorySummary,
+  PostWorkIssueVersions,
 } from '../types/drift';
 import type { EvidenceLink } from '../types/evidence';
 import type { ReleaseIssue } from '../types/release';
@@ -174,6 +175,10 @@ function summarizeVersionHistory(
 ): {
   summary: PageVersionHistorySummary;
   postWorkVersionNumbers: (sinceMs: number) => number[];
+  /** Whether post-work version lists derived from this history are complete. */
+  postWorkCoverage: PostWorkIssueVersions['coverage'];
+  /** Operator-facing limitation sentence when post-work lists are not complete. */
+  postWorkLimitation?: string;
   historyUnavailableReason?: string;
 } {
   const versionsState = entry.versions;
@@ -186,6 +191,9 @@ function summarizeVersionHistory(
         inspectedVersions: currentVersion !== undefined ? [currentVersion] : [],
       },
       postWorkVersionNumbers: () => [],
+      postWorkCoverage: 'unavailable',
+      postWorkLimitation:
+        'Confluence version history was not collected; post-work versions per issue could not be determined.',
     };
   }
 
@@ -204,6 +212,8 @@ function summarizeVersionHistory(
           'Confluence version history was unavailable; earliest marker version could not be determined.',
       },
       postWorkVersionNumbers: () => [],
+      postWorkCoverage: 'unavailable',
+      postWorkLimitation: `Confluence version history was unavailable (${versionsState.reason}); post-work versions per issue could not be determined.`,
       historyUnavailableReason: `Confluence version history is unavailable (${versionsState.reason}); version-level drift history could not be evaluated.`,
     };
   }
@@ -218,6 +228,14 @@ function summarizeVersionHistory(
         return ms !== undefined && ms > sinceMs;
       })
       .map((item) => item.number);
+  const untimedVersionCount = ordered.filter(
+    (item) =>
+      item.createdAt.state !== 'available' || validIsoMs(item.createdAt.value) === undefined,
+  ).length;
+  const untimedLimitation =
+    untimedVersionCount > 0
+      ? `${untimedVersionCount} Confluence version ${untimedVersionCount === 1 ? 'entry lacks' : 'entries lack'} a valid timestamp; post-work version lists may be incomplete.`
+      : undefined;
 
   const earliestCueVersion = supersededStatus
     ? ordered.find((item) => item.statusCue !== undefined)
@@ -260,6 +278,8 @@ function summarizeVersionHistory(
         ...(statusTransitionNote ? { statusTransitionNote } : {}),
       },
       postWorkVersionNumbers,
+      postWorkCoverage: 'partial',
+      postWorkLimitation: `Confluence version history is partial (${reasonsText}); post-work version lists may be incomplete.${untimedLimitation ? ` ${untimedLimitation}` : ''}`,
       historyUnavailableReason: `Confluence version history is partial (${reasonsText}); complete version timeline could not be verified.`,
     };
   }
@@ -274,6 +294,8 @@ function summarizeVersionHistory(
       ...(statusTransitionNote ? { statusTransitionNote } : {}),
     },
     postWorkVersionNumbers,
+    postWorkCoverage: untimedLimitation ? 'partial' : 'complete',
+    ...(untimedLimitation ? { postWorkLimitation: untimedLimitation } : {}),
   };
 }
 
@@ -281,6 +303,35 @@ function formatCueLocation(cue: DecisionCueProvenance | undefined, fallback: str
   if (!cue) return fallback;
   const place = cue.location ?? cue.sourceField;
   return `${place} ("${cue.matchedText}")`;
+}
+
+/** Joins items as "A", "A and B", or "A, B, and C". */
+export function joinWithAnd(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? '';
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
+}
+
+/** Formats one affected issue's post-work version list, e.g. "post-work versions: v2, v3". */
+export function describeIssuePostWorkVersions(entry: PostWorkIssueVersions): string | undefined {
+  if (entry.coverage === 'unavailable') return undefined;
+  const qualifier = entry.coverage === 'partial' ? ' observed in partial history' : '';
+  if (entry.versions.length === 0) {
+    return `no timestamped post-work versions${qualifier || ' in collected history'}`;
+  }
+  const noun = entry.versions.length === 1 ? 'version' : 'versions';
+  return `post-work ${noun}${qualifier}: v${entry.versions.join(', v')}`;
+}
+
+/** Formats "PAY-1: v2, v3; PAY-2: v3" style per-issue post-work summaries for disclosures. */
+export function describePostWorkByIssue(entries: readonly PostWorkIssueVersions[]): string {
+  return entries
+    .map((entry) => {
+      if (entry.coverage === 'unavailable') return `${entry.issueKey}: undetermined`;
+      const versions = entry.versions.length > 0 ? `v${entry.versions.join(', v')}` : 'none';
+      return `${entry.issueKey}: ${versions}${entry.coverage === 'partial' ? ' (partial history)' : ''}`;
+    })
+    .join('; ');
 }
 
 /**
@@ -460,20 +511,48 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
           );
           const missingTimes = withTimes.filter((item) => item.ms === undefined);
 
-          const firstMatch = changedAfterWork[0];
-          if (firstMatch && firstMatch.ms !== undefined) {
+          const matches = changedAfterWork.flatMap((item) =>
+            item.ms !== undefined && item.iso !== undefined
+              ? [{ issue: item.issue, iso: item.iso, ms: item.ms }]
+              : [],
+          );
+          if (matches.length > 0) {
             pageMatched = true;
             suppressedStalePageIds.push(entry.pageId);
-            const matchedIssues = changedAfterWork.map((item) => item.issue);
+            const matchedIssues = matches.map((item) => item.issue);
             const issueKeys = matchedIssues.map((issue) => issue.key);
             const evidenceLinks = [pageEvidence, ...matchedIssues.map(issueEvidence)];
             const classCue = pickPrimaryCue(cues.cues, 'classification');
             const cueLocation = formatCueLocation(classCue, cues.classificationBasis);
-            const postWorkNums = versionHistory.postWorkVersionNumbers(firstMatch.ms);
-            const postWorkSuffix =
-              postWorkNums.length > 1
-                ? ` Post-work versions observed in history: v${postWorkNums.join(', v')}.`
-                : '';
+
+            // Each issue is compared against its own last-updated time: an issue updated between
+            // two page edits only saw the later version(s), never the whole post-work sequence.
+            const postWorkByIssue: PostWorkIssueVersions[] = matches.map((item) => ({
+              issueKey: item.issue.key,
+              issueUpdatedAt: item.iso,
+              versions:
+                versionHistory.postWorkCoverage === 'unavailable'
+                  ? []
+                  : versionHistory.postWorkVersionNumbers(item.ms),
+              coverage: versionHistory.postWorkCoverage,
+            }));
+            const postWorkUnion = [
+              ...new Set(postWorkByIssue.flatMap((item) => item.versions)),
+            ].sort((a, b) => a - b);
+
+            const issuesSentence =
+              matches.length === 1
+                ? `In Progress issue ${issueKeys[0]} was last updated before the page change.`
+                : `In Progress issues ${joinWithAnd(issueKeys)} were last updated before the page change.`;
+            const perIssueSentence = `${postWorkByIssue
+              .map((item) => {
+                const versions = describeIssuePostWorkVersions(item);
+                return `${item.issueKey} last updated at ${item.issueUpdatedAt}${versions ? ` (${versions})` : ''}`;
+              })
+              .join('; ')}.`;
+            const limitationSuffix = versionHistory.postWorkLimitation
+              ? ` ${versionHistory.postWorkLimitation}`
+              : '';
 
             const finding: RiskFinding = {
               id: `${DECISION_CHANGED_AFTER_WORK_RULE_ID}:${entry.pageId}`,
@@ -481,10 +560,10 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
               type: 'decision-drift',
               severity: 'medium',
               title: `Decision or specification changed after work began: ${pageTitle} (${entry.pageId})`,
-              explanation: `Explicit ${cues.classificationBasis} page ${pageTitle} reached v${version} (${modifiedIso}), classified via ${cueLocation}, after In Progress issue ${issueKeys.join(', ')} was last updated (${firstMatch.issue.key} at ${firstMatch.iso}).${postWorkSuffix}`,
+              explanation: `Explicit ${cues.classificationBasis} page ${pageTitle} reached v${version} (${modifiedIso}), classified via ${cueLocation}. ${issuesSentence} ${perIssueSentence}${limitationSuffix}`,
               evidence: evidenceLinks,
               affectedObjects: [pageTitle, ...issueKeys],
-              recommendedAction: `Review v${version} edits on ${pageTitle} and align implementation or acceptance criteria on ${issueKeys.join(', ')}.`,
+              recommendedAction: `Review v${version} edits on ${pageTitle} and align implementation or acceptance criteria on ${joinWithAnd(issueKeys)}.`,
               scoreImpact: DECISION_CHANGED_AFTER_WORK_DEDUCTION,
               detectedAt: entry.collectedAt,
             };
@@ -493,7 +572,8 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
               ruleId: DECISION_CHANGED_AFTER_WORK_RULE_ID,
               versionHistory: {
                 ...versionHistory.summary,
-                ...(postWorkNums.length > 0 ? { postWorkVersions: postWorkNums } : {}),
+                ...(postWorkUnion.length > 0 ? { postWorkVersions: postWorkUnion } : {}),
+                postWorkByIssue,
               },
               outcome: 'match',
               finding,
