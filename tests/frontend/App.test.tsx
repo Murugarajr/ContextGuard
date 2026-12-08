@@ -1257,11 +1257,28 @@ describe('project page', () => {
       await userEvent.click(within(note).getByRole('button', { name: `${TITLE} (${PAGE})` }));
       expect(router.open).toHaveBeenCalledWith(`/wiki/pages/viewpage.action?pageId=${PAGE}`);
 
-      const strongerTitle = `Decision or specification changed after work began: ${TITLE} (${PAGE})`;
-      await userEvent.click(within(note).getByRole('button', { name: strongerTitle }));
-      const strongerCard = screen.getByRole('heading', { name: strongerTitle }).closest('li');
-      expect(strongerCard).toBeTruthy();
-      expect(document.activeElement).toBe(strongerCard);
+      expect(note.textContent).toContain(
+        'The stale match is not deducted so the same page change is not counted twice; the decision-change deduction applies instead.',
+      );
+
+      // jsdom implements neither scrolling API; stub both to assert containment.
+      const scrollIntoView = vi.fn();
+      Element.prototype.scrollIntoView = scrollIntoView;
+      const windowScrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+      try {
+        const strongerTitle = `Decision or specification changed after work began: ${TITLE} (${PAGE})`;
+        await userEvent.click(within(note).getByRole('button', { name: strongerTitle }));
+        const strongerCard = screen.getByRole('heading', { name: strongerTitle }).closest('li');
+        expect(strongerCard).toBeTruthy();
+        expect(document.activeElement).toBe(strongerCard);
+        expect(strongerCard?.getAttribute('data-highlighted')).toBe('true');
+        expect(scrollIntoView).not.toHaveBeenCalled();
+        expect(windowScrollTo).toHaveBeenCalledTimes(1);
+        // Score and deductions are unaffected by navigation.
+        expect(screen.getByRole('heading', { name: 'Release confidence: 90 / 100' })).toBeTruthy();
+      } finally {
+        windowScrollTo.mockRestore();
+      }
     });
 
     it('keeps "No stale requirement pages detected" only when nothing matched', async () => {

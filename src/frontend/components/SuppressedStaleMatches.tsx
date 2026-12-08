@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import type { SuppressedFinding } from '../../shared/types/risk';
-import { riskFindingDomId } from './RiskCard';
+import { revealFinding } from './revealFinding';
 
 export function suppressedStaleSummary(count: number): string {
   return count === 1
@@ -7,11 +8,10 @@ export function suppressedStaleSummary(count: number): string {
     : `${count} stale requirement matches were suppressed because stronger decision-change findings apply to the same pages.`;
 }
 
-function focusFinding(findingId: string) {
-  const target = document.getElementById(riskFindingDomId(findingId));
-  if (!target) return;
-  target.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
-  target.focus({ preventScroll: true });
+export function suppressedStaleRationale(count: number): string {
+  return count === 1
+    ? 'The stale match is not deducted so the same page change is not counted twice; the decision-change deduction applies instead.'
+    : 'The stale matches are not deducted so the same page changes are not counted twice; the decision-change deductions apply instead.';
 }
 
 /**
@@ -25,12 +25,13 @@ export function SuppressedStaleMatches({
   items: SuppressedFinding[];
   openEvidence: (url: string, label: string) => void;
 }) {
+  const [announcement, setAnnouncement] = useState('');
   if (items.length === 0) return null;
   return (
     <div className="scope-note" role="note" aria-label="Suppressed stale requirement matches">
       <p>
-        <strong>{suppressedStaleSummary(items.length)}</strong> The stale match is not deducted so
-        the same page change is not counted twice; the decision-change deduction applies instead.
+        <strong>{suppressedStaleSummary(items.length)}</strong>{' '}
+        {suppressedStaleRationale(items.length)}
       </p>
       <ul>
         {items.map((item) => {
@@ -49,7 +50,16 @@ export function SuppressedStaleMatches({
               )}
               {page?.sourceVersion !== undefined && ` · v${page.sourceVersion}`} — Stale match:{' '}
               {item.finding.explanation} Not deducted (−{item.finding.scoreImpact} pts). Covered by{' '}
-              <button className="link" onClick={() => focusFinding(item.suppressedBy.id)}>
+              <button
+                className="link"
+                onClick={() =>
+                  setAnnouncement(
+                    revealFinding(item.suppressedBy.id)
+                      ? `Moved to finding: ${item.suppressedBy.title}.`
+                      : `Finding not shown: ${item.suppressedBy.title}.`,
+                  )
+                }
+              >
                 {item.suppressedBy.title}
               </button>{' '}
               (−{item.suppressedBy.scoreImpact} pts).
@@ -57,6 +67,9 @@ export function SuppressedStaleMatches({
           );
         })}
       </ul>
+      <p className="sr-only" role="status">
+        {announcement}
+      </p>
     </div>
   );
 }

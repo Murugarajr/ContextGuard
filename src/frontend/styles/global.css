@@ -342,6 +342,20 @@ td:first-child {
   border-left-color: var(--ds-border-warning, #d97008);
   background: var(--ds-background-warning, #fff7d6);
 }
+/* Brief highlight when another panel navigates to this finding (see revealFinding.ts). */
+li.risk-card {
+  transition: box-shadow 200ms ease-out;
+}
+li.risk-card[data-highlighted='true'] {
+  outline: 2px solid var(--ds-border-focused, #388bff);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--ds-background-selected, #e9f2ff);
+}
+@media (prefers-reduced-motion: reduce) {
+  li.risk-card {
+    transition: none;
+  }
+}
 .risk-card-header {
   display: flex;
   justify-content: space-between;
