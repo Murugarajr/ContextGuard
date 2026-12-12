@@ -9,7 +9,7 @@ It is an Atlassian Forge app with two ways in:
 
 ## Current status
 
-Development version **7.0.0** is installed on one development site, and **6.8.0** on another, both for Jira and Confluence. Production **2.0.0** has the same code; its panel and demo data were tested on a clean site, but its Rovo agent has not been tested. There is no Marketplace listing. The live checks behind each feature are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+Development version **7.1.0** is installed on one development site, and **6.8.0** on another, both for Jira and Confluence. Production **2.1.0** has the same code as 7.1.0 and is installed on a clean site and on one development site. Its panel, demo data and Rovo agent passed live checks. There is no Marketplace listing. The live checks behind each feature are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## What it checks
 

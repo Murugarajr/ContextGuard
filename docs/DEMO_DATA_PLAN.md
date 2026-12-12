@@ -116,9 +116,11 @@ New links appear fast enough for the button. A third link timing (0.4 s) was dis
 
 The user installed the app from the installation link and ran the demo. Jira and Confluence both connected, all seven items were created, and the panel scored 35 with the same four findings. It also showed three problems:
 
-1. **The demo was blocked at first with "Fix versions is not available".** A new project may not have Jira's Releases feature. Adding it fixed this: **+** in the project's tabs, **Releases**, **Add to navigation**. The next version explains these steps in the panel.
-2. **The AI section showed a button that cannot work in production.** The backend refuses before reading or sending anything, so no data was at risk. The next version hides the section where AI is off.
-3. **There was no Rovo.** Atlassian says the [Free plan does not include it](https://www.atlassian.com/software/jira/pricing). The agent is still untested in production.
+1. **The demo was blocked at first with "Fix versions is not available".** A new project may not have Jira's Releases feature. Adding it fixed this: **+** in the project's tabs, **Releases**, **Add to navigation**. Production `2.1.0` explains these steps in the panel; the new message has not been seen live.
+2. **The AI section showed a button that cannot work in production.** The backend refuses before reading or sending anything, so no data was at risk. Production `2.1.0` hides the section where AI is off, checked live on `one-atlas-mynq`.
+3. **There was no Rovo.** Atlassian says the [Free plan does not include it](https://www.atlassian.com/software/jira/pricing). The production agent was tested on `one-atlas-mynq` instead: 35, with the same four findings, in 4.5 s. Three dependency queries failed at first and recovered on the automatic retry.
+
+In Mobile Dev, Jira gave the demo issues to the project's default assignee, so a colleague can be assigned demo work.
 
 ## 8. Decisions
 
