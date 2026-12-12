@@ -4,11 +4,11 @@ Updated: 2026-12-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
-## Phase 4 semantic claims: disclose heading and Page Properties clipping — prepared locally, not deployed — 2026-12-12
+## Phase 4 semantic claims: disclose heading and Page Properties clipping — deployed to development (`6.3.0`) and live-verified — 2026-12-12
 
 Completes the evidence-transparency fix from `6.1.0`. Paragraph lines clipped at 240 characters were already disclosed, but headings and Page Properties values clipped at 160 characters (and keys at 60) were shortened silently. The text sent to the model could therefore differ from the page without any notice.
 
-Nothing was deployed or pushed, and no model calls were made. `manifest.yml`, scopes, dependencies, backend model calls, the development-only guard (D8), deployment configuration and the synthetic-data restriction are unchanged.
+Committed as `84d957e`, deployed to `development` as **6.3.0** and live-verified on fresh synthetic data (see `6.3.0` live verification below). No model calls were made while preparing the change. `manifest.yml`, scopes, dependencies, backend model calls, the development-only guard (D8), deployment configuration and the synthetic-data restriction are unchanged.
 
 **Behaviour:**
 
@@ -57,7 +57,7 @@ Nothing was deployed or pushed, and no model calls were made. `manifest.yml`, sc
 
 Two mutation checks were caught (4 tests each): never adding the structure reasons, and never recording clipped headings. `npm run lint`, `format:check`, `test`, `build` and `check` pass.
 
-**Live verification plan (after an approved development deploy; expected a minor version within 6, with no consent prompt):**
+**Live verification plan (run on `6.3.0`; all steps pass, see below):**
 
 1. Create fresh temporary synthetic `PAY`/`SD` data: one Fix Version and four issues, each referencing its own page.
    - **A:** one heading over 160 characters, short paragraphs.
@@ -75,6 +75,96 @@ Two mutation checks were caught (4 tests each): never adding the structure reaso
 6. Delete and purge all temporary data. Confirm `Atlas Payments v4.2` is still `65 / 100`.
 
 **Not covered:** status macro text is also clipped at 160 characters (and colours at 32). Confluence status lozenges are short, so this is not disclosed; a follow-up could add it the same way.
+
+## `6.3.0` live verification: heading and Page Properties clipping disclosure on `contextguard-dev.atlassian.net` — 2026-12-12
+
+**Result: all plan steps pass. No defects were found.** Each page with clipped structure shows the correct "Input truncated" wording and returns the matching truncation reasons, and every candidate from it is `needs-review`. The unclipped page shows no note. Deterministic drift, staleness and scoring are unchanged.
+
+**Pre-deployment:**
+
+- `git status --short` was clean; HEAD `84d957e`, one commit ahead of `origin/main` (`e0a19c1`).
+- `git diff origin/main..HEAD -- manifest.yml` was empty.
+- Since `e0a19c1`, only shared, frontend, test and documentation files changed. There are no manifest, scope, dependency, lockfile, backend or development-guard changes.
+- `npm run check`: 60 files / 902 tests, typecheck and build passed.
+- `npm run forge:lint`: "No issues found".
+
+**Deployment:**
+
+- `npm run forge:deploy` (development only) printed "Deployed contextguard to the development environment … [6.3.0]".
+- This is a minor version within major 6. No `forge install --upgrade` was needed or run, and no consent prompt appeared.
+- `forge install list` still shows `4fa8fd7c-…` **Version 6, Up-to-date** (Jira required, Confluence).
+- Nothing was deployed to staging or production, and nothing was pushed.
+
+**Method:**
+
+- Claude in Chrome on the development site, with the same passive `invokeExtension` recorder as the earlier runs.
+- `forge logs --environment development --since 15m`.
+- For drift, a local comparison as well: the `e0a19c1` (pre-change) and `84d957e` extractors run on the same slim ADF as the four pages.
+
+**Temporary data** (all removed, see Cleanup):
+
+- Fix Version `Truncation Disclosure v6.3` (`10048`), with four issues, each referencing its own `SD` page (all version 1):
+  - **A:** `PAY-189` → `ADR-100` (`5013640`): a 168-character level-2 heading, two short paragraphs, no Page Properties.
+  - **B:** `PAY-190` → `ADR-101` (`5013663`): Page Properties `Status: Decided` and a 180-character `Decision` value, one short paragraph, no headings.
+  - **C:** `PAY-191` → `ADR-102` (`5013686`): a 184-character `Decision` value, a 180-character heading and a 316-character paragraph.
+  - **D:** `PAY-192` → `ADR-103` (`4948032`): a short `Decision` value, a short heading and a short paragraph.
+- Each issue had a short "Acceptance criteria" section consistent with its page.
+- `PAY-1`, `PAY-2` and `Atlas Payments v4.2` were not modified.
+
+**Collection** (12:10:49): all four pages `collected` at version 1, none `truncated`.
+
+| Page | Markers                                                                     | Clipped lengths |
+| ---- | --------------------------------------------------------------------------- | --------------- |
+| A    | `clippedHeadings [0]`                                                       | heading 160     |
+| B    | `clippedPageProperties [1]`                                                 | value 160       |
+| C    | `clippedHeadings [0]`, `clippedPageProperties [1]`, `clippedProseLines [0]` | 160 / 160 / 240 |
+| D    | none                                                                        | —               |
+
+### Results, expected versus observed
+
+| Step                            | Expected                                                                                           | Observed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Result   |
+| ------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 1a Page A (heading)             | "some headings were longer than 160 characters and were shortened"; every candidate `needs-review` | "Sent 7 passages (435 characters) with PAY-189. Input truncated: some headings were longer than 160 characters and were shortened." 4 candidates, all `needs-review` with "input was truncated": two from Heading 1 (`input-truncated`) and two from paragraphs (`input-truncated`, `prose-only`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | **Pass** |
+| 1b Page B (Page Properties)     | The Page Properties wording; every candidate `needs-review`, including any from the `Decision` row | "Sent 7 passages (398 characters) with PAY-190. Input truncated: some Page Properties rows had a value longer than 160 characters or a key longer than 60 and were shortened." 1 candidate from Page Properties row 2 (`Decision`), `needs-review` with only `input-truncated`. Its constraint text ends "(segment truncated)", so the model also noticed the cut.                                                                                                                                                                                                                                                                                                                                                                                                                  | **Pass** |
+| 1c Page C (mixed)               | One combined note with each clause once; every candidate `needs-review`                            | "Sent 8 passages (770 characters) with PAY-191. Input truncated: some paragraph lines were longer than 240 characters, and some headings were longer than 160 characters, and some Page Properties rows had a value longer than 160 characters or a key longer than 60; these were shortened." Each clause appears once. 3 candidates, all `needs-review`: two from paragraph line 1 (`input-truncated`, `prose-only`), and the high-confidence Page Properties row 1 claim "has status Decided" with only `input-truncated`.                                                                                                                                                                                                                                                       | **Pass** |
+| 1d Page D (nothing clipped)     | No note; tiers as before                                                                           | "Sent 8 passages (328 characters) with PAY-192." with no truncation note. 1 candidate from paragraph line 1, `needs-review` with `prose-only` only (the existing rule, not truncation).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | **Pass** |
+| 2 `input.truncationReasons`     | A `heading-limit`, B `property-limit`, C all three, D none                                         | A `["heading-limit"]`; B `["property-limit"]`; C `["prose-line-limit","property-limit","heading-limit"]`; D `[]`. `input.truncated` was `true` for A, B and C and `false` for D. All four were `completed` with no rejected claims.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | **Pass** |
+| 3 Drift, staleness, determinism | Unchanged; pages with only headings or only properties behave deterministically                    | Requirements staleness 4 evaluated · 0 not evaluated; decision drift 4 evaluated · 0 not evaluated, "No deterministic decision or commitment drift detected". The only partial note was the existing Teamwork Graph one, with no `truncated` source or partial-Confluence note. The release scored 100 / 100 with no deductions or not-evaluated items. A re-collection at 12:13:18 returned byte-identical `structuredMetadata` for all four pages and the same counts. Locally, the old extractor's output equals the new output minus the markers for all four ADFs, and `extractPageCues` is identical with and without the markers. The new output's SHA-256 matched the live collection for each page. Page A (headings only) and page B (properties only) are deterministic. | **Pass** |
+| 4 Logs                          | One line per page, `stop: normal`, nothing sensitive                                               | Exactly 4 `semantic_claims` lines (12:12:16 – 12:12:34), all `completed`, `stop: normal`, `rejected: 0`. Claims 4 / 1 / 3 / 1. The lines carry only counts and timings, with no page text, titles, emails, tokens or account IDs. There were no other log lines.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | **Pass** |
+| 5 Cleanup                       | All temporary data removed; `Atlas Payments v4.2` at `65 / 100`                                    | See Cleanup.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | **Pass** |
+
+**Model calls:**
+
+- 4 model calls in total (one per page), matching the 4 `semantic_claims` log lines.
+- `outputTokens`: 1,799 / 1,082 / 1,202 / 1,011.
+- Model time 4,551 – 6,757 ms; resolver time 5,534 – 7,981 ms.
+- The disclosure listed all four pages at version 1 before sending.
+- No model call was made by the re-collection; it showed the `6.2.0` notice "Earlier results were cleared because the collected page or issue evidence changed".
+
+**Defects:** none.
+
+**Limitations (not defects):**
+
+- **Status macro text** is still clipped at 160 characters (and colours at 32) without disclosure. Status lozenges are short in practice.
+- **Advisory vs needs-review on page B** cannot be compared directly: its `Decision`-row claim came back at medium model confidence. Page C's high-confidence Page Properties claim shows the effect: `needs-review` with only `input-truncated`, where it would otherwise be eligible for `advisory`.
+- **Model wording varies:** the `(segment truncated)` remark on page B came from the model, not the app.
+
+**Cleanup:**
+
+- Deleted `PAY-189` to `PAY-192` (`204` each) and Fix Version `10048` (`204`).
+- Trashed then purged `5013640`, `5013663`, `5013686` and `4948032` (`204`/`204` each).
+- No snapshots were saved and no dependencies were collected.
+- After cleanup:
+  - PAY issues: only `PAY-1` (last updated 2026-11-05) and `PAY-2` (2026-11-12), unmodified.
+  - PAY versions: only `Atlas Payments v4.2`.
+  - `SD`: the same 4 current pages, and only the pre-existing trashed page `3571714`.
+  - `Atlas Payments v4.2`: `65 / 100` (−25, −5, −5) after a full reload.
+
+**Still open:**
+
+- **Admin-consent prompt wording:** unobserved (6.3.0 needed no consent).
+- **D8 data-handling enquiry:** `docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md` is **unsent**. The feature stays development-only, on synthetic data only, and is not enabled for production or real releases.
+- **Clipping:** paragraphs, headings and Page Properties are now disclosed. Only status macro clipping remains undisclosed.
 
 ## Phase 4 semantic claims: clear stale results on evidence change — deployed to development (`6.2.0`) and live-verified — 2026-12-12
 
