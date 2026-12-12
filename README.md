@@ -37,7 +37,7 @@ Evidence that is missing, denied, failed or over a limit is listed as **not eval
 - **Release snapshots:** save, view, compare and delete copies of a release's issue list. They expire after 90 days.
 - **Rovo agent:** reports the score, the top five risks, links and what was not checked. It asks when the project or release is unclear, and never says a release is safe to ship.
 
-**Not built:** Bitbucket pull-request checks, MCP tools, and any writing to Jira or Confluence, such as creating a checklist.
+**Not built:** Bitbucket pull-request checks, MCP tools, and changes to your own work in Jira or Confluence, such as creating a checklist.
 
 ## Architecture
 
@@ -96,8 +96,10 @@ In Jira, open a software project and choose **ContextGuard** in the project navi
 | `read:graph:issue:jira` | Blocking dependencies through Teamwork Graph   |
 | `storage:app`           | Saved snapshots                                |
 
+The demo data button adds five more when it is deployed: `write:jira-work`, `write:project-version:jira`, `read:project-version:jira`, `write:page:confluence` and `read:space:confluence`. They will be removed after judging.
+
 - **The user's own access:** all Jira, Confluence and Teamwork Graph reads run as the signed-in user, so Atlassian applies that person's permissions.
-- **Read only:** ContextGuard never changes Jira or Confluence.
+- **Reads only, with one exception:** the **Set up demo data** button, which is not deployed yet, creates one labelled demo release, five issues, a link and an optional Confluence page. It lists them first and needs a confirmation. ContextGuard never edits or deletes anything in Jira or Confluence, and the Rovo agent cannot write.
 - **Untrusted input:** project and release names from Rovo are only used for lookup, never for access decisions. Page and issue titles are cleaned before they reach the agent.
 - **Snapshots:** hold issue fields only. They leave out people, descriptions, comments and page content.
 - **Logs:** hold fixed codes, counts and timings, plus Atlassian's request IDs for errors.

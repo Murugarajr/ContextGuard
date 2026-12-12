@@ -71,6 +71,12 @@ permissions:
     - read:page:confluence
     - storage:app
     - read:graph:issue:jira
+    # Demo data button only. Remove these five after judging (docs/DEMO_DATA_PLAN.md, B5).
+    - write:jira-work
+    - write:project-version:jira
+    - read:project-version:jira
+    - write:page:confluence
+    - read:space:confluence
 app:
   compatibility:
     jira:

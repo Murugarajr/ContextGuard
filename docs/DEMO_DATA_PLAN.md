@@ -1,6 +1,6 @@
 # Demo data button (plan)
 
-**Status 2026-12-12:** approved as recommended (B1 to B5). The timing test passed (section 7). Nothing is built yet.
+**Status 2026-12-12:** approved as recommended (B1 to B5). The timing test passed (section 7). The button and its tests are built but not deployed or checked live.
 
 ## 1. Goal
 
@@ -33,12 +33,12 @@ Issues 1 to 3 include acceptance criteria, so each shows one problem only. All t
 1. The button is in the ContextGuard panel. It is not available to Rovo, so the agent stays read-only.
 2. The user picks a Confluence space. A confirmation lists each item and where it will go. Nothing is created until they confirm.
 3. ContextGuard checks first: the user's Jira permissions, the project's issue type and required fields, and that no demo release exists already.
-4. It creates the release, the page, the issues and then the link, all as the signed-in user.
+4. It creates the page, the release, the issues and then the link, all as the signed-in user. The page comes first because it is the most likely step to be refused, and stopping there leaves nothing behind.
 5. It opens the new release and lists everything it made, with links.
 
 If a step fails, it stops and lists what was already created. It never retries a write automatically, because that could create duplicates.
 
-Without Confluence, or without permission to add a page, it offers to continue without issue 3's page and says which finding will be missing (score 50).
+Without Confluence, or if the user chooses not to add a page, it continues without issue 3's page and says which finding will be missing (score 50). If Confluence refuses the page, nothing has been created and the user can start again.
 
 ## 4. Permissions
 
@@ -53,7 +53,7 @@ ContextGuard only reads Jira and Confluence today. The button needs five more sc
 | `read:space:confluence`      | List the spaces the user can choose     |
 
 - **Admins must approve it.** Forge lint accepts these scopes and marks the change as a major version. Both current sites need to approve the upgrade. A new install approves everything once.
-- **These scopes are broader than the button.** `write:jira-work` also allows editing and deleting issues. Our code will contain only the create calls listed above, and a test will check that.
+- **These scopes are broader than the button.** `write:jira-work` also allows editing and deleting issues. Our code will contain only the create calls listed above, and a test checks that.
 - **The user must be a project admin or a Jira admin,** because Jira requires one of those to create a release. The button checks for either and explains this if they have neither.
 
 ## 5. Removing the demo data

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { router, view } from '@forge/bridge';
 import { call, errorMessage } from './api';
+import { DemoData, DemoItems } from './components/DemoData';
 import { EmptyState } from './components/EmptyState';
 import { ErrorState } from './components/ErrorState';
 import { IssueContextDetails } from './components/IssueContextDetails';
@@ -23,17 +24,46 @@ import { MISSING_AC_RULE_ID } from '../shared/risk/missingAcceptanceCriteria';
 import { STALE_REQUIREMENT_RULE_ID } from '../shared/risk/staleRequirements';
 import { RELEASE_CONFLUENCE_PAGE_CAP } from '../shared/types/confluence';
 import { TEAMWORK_GRAPH_DEPENDENCY_CAP } from '../shared/types/dependency';
+import type { DemoResult } from '../shared/types/demo';
 import type { ReleaseOption, ReleaseOptionsPage } from '../shared/types/release';
 
 export default function App() {
-  const [revision, setRevision] = useState(0);
-  return <ProjectPage key={revision} refreshList={() => setRevision((value) => value + 1)} />;
+  // Reloading the list starts a fresh page; the demo release and its item list survive that.
+  const [page, setPage] = useState<{ revision: number; open: string; demo?: DemoResult }>({
+    revision: 0,
+    open: '',
+  });
+  return (
+    <ProjectPage
+      key={page.revision}
+      initial={page.open}
+      demo={page.demo}
+      refreshList={() => setPage((value) => ({ revision: value.revision + 1, open: '' }))}
+      openDemo={(releaseId, demo) =>
+        setPage((value) => ({
+          revision: value.revision + 1,
+          open: releaseId ? `version:${releaseId}` : '',
+          demo,
+        }))
+      }
+    />
+  );
 }
 
-function ProjectPage({ refreshList }: { refreshList: () => void }) {
+function ProjectPage({
+  initial,
+  demo,
+  refreshList,
+  openDemo,
+}: {
+  initial: string;
+  demo: DemoResult | undefined;
+  refreshList: () => void;
+  openDemo: (releaseId: string | undefined, demo?: DemoResult) => void;
+}) {
   const [releases, setReleases] = useState<ReleaseOption[]>([]);
   const [paging, setPaging] = useState<ReleaseOptionsPage>();
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(initial);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -133,6 +163,7 @@ function ProjectPage({ refreshList }: { refreshList: () => void }) {
           </>
         )}
       </section>
+      {demo && <DemoItems result={demo} />}
       {release && <ReleaseIssues key={`${release.kind}:${release.id}`} release={release} />}
       {release && (
         <ReleaseSnapshots key={`snapshots:${release.kind}:${release.id}`} release={release} />
@@ -141,6 +172,14 @@ function ProjectPage({ refreshList }: { refreshList: () => void }) {
         <EmptyState title="Choose a release to get started">
           Select a fix version or epic above to see its linked Jira work.
         </EmptyState>
+      )}
+      {!loading && !release && !demo && (
+        <DemoData
+          openRelease={(releaseId) => openDemo(releaseId)}
+          onResult={(result) =>
+            openDemo(result.state === 'created' ? result.releaseId : undefined, result)
+          }
+        />
       )}
     </main>
   );

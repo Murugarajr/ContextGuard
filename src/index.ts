@@ -12,6 +12,9 @@ import { kvsSnapshotStore } from './backend/storage/kvsSnapshotStore';
 import { createSemanticClaimHandlers } from './backend/resolvers/semanticClaims.resolver';
 import { createForgeLlmClaimModel } from './backend/ai/forgeLlmClaimModel';
 import { createReleaseReport } from './backend/rovo/releaseReport';
+import { demoClient } from './backend/demo/demo.client';
+import { DemoDataService } from './backend/demo/demoData';
+import { createDemoHandlers } from './backend/resolvers/demo.resolver';
 
 const resolver = new Resolver();
 const collector = new JiraReleaseCollector(jiraReader);
@@ -23,6 +26,10 @@ const handlers = createContextHandlers(collector, confluence, teamworkGraph);
 // reports "not configured" and reads or sends nothing.
 const claims = createSemanticClaimHandlers(collector, confluence, createForgeLlmClaimModel());
 const snapshots = createSnapshotHandlers(new ReleaseSnapshotService(collector, kvsSnapshotStore));
+// The only code that writes to Jira or Confluence: labelled demo data, after the user confirms.
+const demo = createDemoHandlers(new DemoDataService(jiraReader, demoClient, confluenceConnection));
+resolver.define('checkDemoData', demo.checkDemoData);
+resolver.define('createDemoData', demo.createDemoData);
 resolver.define('listReleases', handlers.listReleases);
 resolver.define('getReleaseIssues', handlers.getReleaseIssues);
 resolver.define('getConfluencePage', handlers.getConfluencePage);
