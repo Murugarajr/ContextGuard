@@ -34,6 +34,12 @@ async function read<T>(response: {
 /** All Jira calls deliberately use the invoking user; never elevate to asApp(). */
 export const jiraReader: JiraReader = {
   project: async (id) => read(await api.asUser().requestJira(route`/rest/api/3/project/${id}`)),
+  searchProjects: async (text) =>
+    read(
+      await api
+        .asUser()
+        .requestJira(route`/rest/api/3/project/search?query=${text}&maxResults=50&orderBy=name`),
+    ),
   serverInfo: async () => {
     try {
       return await read(await api.asUser().requestJira(route`/rest/api/3/serverInfo`));

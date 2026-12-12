@@ -24,6 +24,16 @@ beforeEach(() => {
 });
 
 describe('Jira transport', () => {
+  it('searches projects as the user with the text encoded as one query value', async () => {
+    requestJira.mockResolvedValue({ ok: true, status: 200, json: async () => ({ values: [] }) });
+    await jiraReader.searchProjects('Atlas & Co&maxResults=999');
+    expect(asUser).toHaveBeenCalledTimes(1);
+    expect(asApp).not.toHaveBeenCalled();
+    expect(requestJira.mock.calls[0]![0]).toBe(
+      '/rest/api/3/project/search?query=Atlas%20%26%20Co%26maxResults%3D999&maxResults=50&orderBy=name',
+    );
+  });
+
   it('uses asUser for every endpoint and enhanced JQL search with explicit fields', async () => {
     requestJira.mockResolvedValue({ ok: true, status: 200, json: async () => ({}) });
     await jiraReader.project('100');

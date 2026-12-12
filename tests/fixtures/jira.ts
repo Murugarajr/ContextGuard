@@ -18,6 +18,10 @@ export const issue: JiraIssueData = {
 export function makeJira(): JiraReader {
   return {
     project: vi.fn().mockResolvedValue({ id: '100', key: 'PAY' }),
+    searchProjects: vi.fn().mockResolvedValue({
+      values: [{ id: '100', key: 'PAY', name: 'Atlas Payments' }],
+      isLast: true,
+    }),
     serverInfo: vi.fn().mockResolvedValue({ baseUrl: siteUrl }),
     permissions: vi
       .fn()

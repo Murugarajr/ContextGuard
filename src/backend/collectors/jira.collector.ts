@@ -293,6 +293,30 @@ export class JiraReleaseCollector {
     return this.releaseScope(projectId, selection);
   }
 
+  /** Up to `maxPages` pages of release issues at once, in the shape the panel builds page by page. */
+  async releaseIssues(
+    projectId: string,
+    selected: ReleaseSelection,
+    maxPages: number,
+  ): Promise<ReleaseIssuesPage> {
+    const { release, clause } = await this.snapshotScope(projectId, selected);
+    const collection = await this.snapshotIssues(projectId, clause, maxPages);
+    return {
+      release,
+      issues: collection.issues,
+      collectedAt: collection.lastCollectedAt,
+      coverage: {
+        scope: 'visible-issues-in-selected-release',
+        startedFromFirstPage: true,
+        pagesRetrieved: collection.pagesRetrieved,
+        uniqueIssuesLoaded: collection.issues.length,
+        hasMore: collection.hasMore,
+        firstCollectedAt: collection.firstCollectedAt,
+        lastCollectedAt: collection.lastCollectedAt,
+      },
+    };
+  }
+
   /** Collects up to MAX_JIRA_PAGES_FOR_DEPENDENCIES pages of release issues after re-validating access. */
   async releaseIssuesForDependencies(projectId: string, selected: ReleaseSelection) {
     await assertProjectAccess(this.jira, projectId);
