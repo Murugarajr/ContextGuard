@@ -4,7 +4,7 @@ Updated: 2026-12-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
-## Phase 4 semantic claims Increment 2 — Forge LLMs adapter deployed (`6.0.0`), live verification PENDING — 2026-12-12
+## Phase 4 semantic claims Increment 2 — Forge LLMs adapter deployed (`6.0.0`), live-verified with defects — 2026-12-12
 
 - **Dependencies:** `@forge/llm` `^1.1.1` (1.1.1) added and `@forge/api` `^8.5.0` → `^8.6.0` (8.6.0, deduplicated). Lockfile changes are limited to those packages and `@forge/api`'s own dependencies: `@forge/egress` 3.0.2, `@forge/manifest` 13.10.0, `@forge/util` 4.1.0 and a nested `@forge/i18n` 1.0.2.
 - **Manifest:** the only change is `modules.llm: [{ key: contextguard-claims, model: [claude] }]`. Scopes, permissions, compatibility and runtime are unchanged.
@@ -17,8 +17,129 @@ Work proceeds in phase order. A phase is complete only after its acceptance crit
 - **Deploy:** `npm run forge:deploy -- --approve MAJOR_VERSION_RULE` produced **6.0.0** in `development` (Runs on Atlassian eligible).
   - `forge install --upgrade --environment development --site contextguard-dev.atlassian.net --product jira`: the interactive prompt showed only "Do you want to continue?" with **no scopes listed** (the `llm` module adds none). The CLI did not show the Forge LLMs disclosure; Atlassian says admins see it during installation and on the Marketplace listing, which was not checked in a browser.
   - Completed with `--confirm-scopes --non-interactive` after reviewing that prompt. `forge install list` reports `4fa8fd7c-…` **Version 6, Up-to-date** (Jira required, Confluence).
-- **Live verification: NOT DONE.** Claude in Chrome was not connected in this session, so none of the 14 checks have been run and no temporary Jira or Confluence data was created. No model call has been made, so latency against the 25 s resolver limit is **unmeasured**. `forge logs --environment development --since 30m` after the deploy was empty.
-- **D8 open:** the data-handling enquiry is drafted (`docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md`) and not yet sent.
+- **Live verification:** done 2026-12-12 (01:08–01:25 UTC) on deployed `6.0.0`, commit `d10b329`, with no redeploy. Results are in the next section. Summary: the safety controls held (disclosure, explicit confirmation, fail-closed rejection, stale-version refusal, zero score impact, no storage, clean logs, latency well inside 25 s). Four defects were found and none has been fixed.
+- **D8 open:** the data-handling enquiry is drafted (`docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md`) and **still not sent**; the user will review and send it. Until a written reply arrives, the feature stays development-only, on synthetic data only, and is not enabled for production or real releases.
+
+## Forge LLMs live verification (`6.0.0` on `contextguard-dev.atlassian.net`) — 2026-12-12
+
+**Pre-checks:**
+
+- `git status --short` was clean and HEAD was `d10b329`.
+- `npm run check`: 59 files / 850 tests, typecheck and build passed.
+- Development guard confirmed in code: `isDevelopmentEnvironment()` returns `false` for any other environment or a read failure, and `analyzeDecisionClaims` returns `not-configured` before any Jira or Confluence read. The live status call returned `configured` with the label `Atlassian-hosted Claude Haiku 5.5 (Forge LLMs, development only)`, `claims-prompt.v1`. The non-development path is covered by unit tests only; no other environment was exercised live.
+- The disclosure showed the development-only note: "Development testing only: analyze synthetic test pages, not real customer content. Data-handling terms for this model are awaiting written confirmation."
+
+**Method:**
+
+- All evidence was taken in Claude in Chrome on the development site.
+- A passive `fetch` recorder on the host Jira page captured every Forge `invokeExtension` call: function key, payload, browser wall-clock time and response.
+- Forge logs were read with `forge logs --environment development --since 30m`.
+- Temporary synthetic data was created and later removed with authenticated REST calls from the Jira tab.
+
+**Temporary data:**
+
+- Fix Version `LLM Claims Verification v6.0` (`10044`) with `PAY-175`–`PAY-179`. Each issue linked one page and had an "Acceptance criteria" section.
+- `SD` pages:
+  - `ADR-90` (`4980738`): clean decision; `PAY-175` AC agrees with it.
+  - `ADR-91` (`5013505`): "Refunds above 500 EUR require manual approval…"; `PAY-176` AC says refunds of any amount, including above 500 EUR, are paid automatically without manual approval.
+  - `ADR-92` (`5013528`): deliberately ambiguous retry discussion.
+  - `ADR-93` (`5013550`): 70 paragraphs, 18,106 text characters.
+  - `ADR-94` (`4947971`): body is only a code block and a blockquote.
+- `PAY-1`, `PAY-2`, `Atlas Payments v4.2` and pre-existing pages were not modified.
+
+**Runs:**
+
+- Run 1 analyzed all five pages.
+- Run 2 analyzed again after `ADR-92` was trashed (not re-collected) and `ADR-90` was edited to v2 while the disclosure was open.
+- Run 3 analyzed again after `ADR-92` was purged.
+- After a Confluence refresh, the disclosure was opened once more and cancelled.
+
+### 14-point results
+
+| #   | Check                       | Result                                                                                 | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --- | --------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Disclosure accuracy         | **Pass**                                                                               | Lists each page title, page ID, version and referencing issue key, plus "summary, status and the 'Acceptance criteria' section only" and the fields never sent. After a re-collect it showed `Excluded: Page 5013528: unavailable (not-found-or-inaccessible)` and `4 pages would be analyzed`, with `ADR-90` at `version 2`. App load made one call (`listReleases`), with no analyze or status call.                                                                                                                                                                            |
+| 2   | Explicit confirmation       | **Pass**                                                                               | `Analyze decision claims` made only the status call (541 ms). `Cancel`, tried twice, made no `analyzeDecisionClaims` call. Analysis started only after `Send 5 pages for analysis`.                                                                                                                                                                                                                                                                                                                                                                                               |
+| 3   | Clean page                  | **Pass on contradictions; literal "no candidates" not met**                            | `ADR-90` returned 2 candidates, both `consistent` with verbatim `PAY-175` AC, with no conflict flag: the Page Properties row was `advisory` (`structured-source`) and the prose line was `needs-review` (`prose-only`). A decision page will produce consistent claims by design, so "clean" means no contradiction candidates.                                                                                                                                                                                                                                                   |
+| 4   | Real contradiction          | **Pass (1 of 3 runs); rejected wholesale in 2 of 3**                                   | Run 3: `Refunds above 500 EUR → require → manual approval by a finance reviewer`, source `p:1 / Paragraph line 1`, verbatim page excerpt, relation `PAY-176 contradicts @jira:PAY-176:ac` with the verbatim AC quote. Tier `needs-review` (`prose-only`, `possible-conflict`), `scoreImpact: 0`, UI "Possible conflict, needs review · unscored". Runs 1 and 2 returned `rejected-output` / `output-incomplete` (Defect 1).                                                                                                                                                       |
+| 5   | Low confidence              | **Pass (no unjustified tier); no candidate produced**                                  | `ADR-92` returned `completed` with 0 claims in runs 1 and 2 ("The model found no explicit claims on this page"). Nothing was reported as advisory or corroborated. A `needs-review` candidate from ambiguity was not observed.                                                                                                                                                                                                                                                                                                                                                    |
+| 6   | Stale page                  | **Pass**                                                                               | `ADR-90` moved v1 → v2 at 01:18:38.6Z while the disclosure was open. The submission (`expectedVersion: 1`) returned `stale-collection` (expected 1, current 2) in 1,107 ms resolver / 1,461 ms browser, and again in run 3 (1,127 ms). The log line has no segments or claims count; with no 6–7 s model latency, no model call happened. UI: "Not analyzed: the page changed since collection (collected version 1, now version 2)… Nothing was sent."                                                                                                                           |
+| 7   | Partial or unavailable page | **Pass for purged and empty pages; FAIL for trashed pages**                            | Purged `ADR-92` → `not-evaluated` / `page-unavailable` (`not-found-or-inaccessible`), 745 ms, no model call. `ADR-94` (code and blockquote only) → `not-evaluated` / `no-analyzable-content`, about 1 s, no model call, 3 of 3 runs. `ADR-93` truncation was disclosed ("Input truncated: paragraph text exceeded its character budget"). But a **trashed** `ADR-92` was re-read, sent to the model and returned `completed` (Defect 2). No candidates were invented from missing content.                                                                                        |
+| 8   | Malformed model output      | **Pass (live, incomplete outputs); schema-invalid and non-JSON covered by unit tests** | 5 live `output-incomplete` responses were all rejected whole ("All output was discarded because the response was cut off. No candidates are shown."), with no partial candidates. Non-JSON and schema-invalid output could not be forced live without a code change; `claimSchema` tests cover them.                                                                                                                                                                                                                                                                              |
+| 9   | Verbatim evidence           | **Pass (no violations observed); drop path covered by unit tests**                     | Every accepted page excerpt (4) and Jira excerpt (`PAY-175` AC ×2, `PAY-176` AC, `PAY-176` summary) is verbatim in the sent text. `rejectedClaims` was `{}` and the log `rejected: 0` on every completed run, so no live claim exercised the drop counter.                                                                                                                                                                                                                                                                                                                        |
+| 10  | Zero score impact           | **Pass**                                                                               | Every candidate has `scoreImpact: 0` (4 of 4). The temporary release showed `100 / 100`, `Base 100 – 0`, `Evaluated from data collected 12/12/2026, 01:15:03` before run 1 and after runs 1–3, including the contradiction. No deductions, findings or not-evaluated changes. The analysis made no risk-related resolver calls.                                                                                                                                                                                                                                                   |
+| 11  | Baseline regression         | **Pass**                                                                               | `Atlas Payments v4.2` was `65 / 100` (`Base 100 – 35`: `−25` PAY-1 blocker, `−5` PAY-1 AC, `−5` PAY-2 AC), before cleanup and again after cleanup with a full reload.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 12  | Snapshots and storage       | **Pass**                                                                               | After the analysis: save (payload only `{release}`; `5 issues`), view, compare (`0 added · 0 no longer in this release · 0 changed · 5 unchanged`), delete (`Confirm delete` → `deleted`; "No saved snapshots for this release"). The stored snapshot holds only `snapshotId, release, savedAt, expiresAt, coverage, issues, hiddenCount, linkedBlockers`, with issue fields `id, key, summary, status, statusCategory, type, labels, resolution, url, collectedAt`. No claim, candidate, review, model, prompt or Confluence data. The only KVS writer is `kvsSnapshotStore.ts`. |
+| 13  | Logs and sensitivity        | **Pass**                                                                               | 15 `INFO` lines (`event: semantic_claims`), each with only state, reason code, counts and `ms`. No errors. Zero matches for emails, tokens, page or issue text, keys, prompts, completions or identities. The UI shows only fixed messages, never error text. One browser console error, `Failed to open iframe bridge … Handshake timeout`, was caused by the test itself (iframe briefly set to `about:blank`), not the app.                                                                                                                                                    |
+| 14  | Latency                     | **Pass: worst case 7.3 s resolver / 7.5 s browser, against the 25 s limit**            | See below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+
+### Latency and input size
+
+| Page                                                        | Characters sent               | Segments | Resolver ms (log)       | Browser wall-clock ms | Outcome                                      |
+| ----------------------------------------------------------- | ----------------------------- | -------- | ----------------------- | --------------------- | -------------------------------------------- |
+| ADR-93 (18,106 source characters, 70 paragraphs)            | **12,142** (prose budget hit) | 58       | 7,054 / 7,255 / 7,128   | 7,238 / 7,489 / 7,293 | `output-incomplete` ×3                       |
+| ADR-91                                                      | 501                           | 10       | 6,789 / 7,084 / 5,742   | 6,923 / 7,292 / 5,973 | incomplete, incomplete, completed (2 claims) |
+| ADR-90                                                      | 529                           | 10       | 6,939                   | 7,231                 | completed (2 claims)                         |
+| ADR-92                                                      | 397                           | 6        | 2,960 / 3,554 (trashed) | 3,167 / 3,773         | completed (0 claims)                         |
+| No model call (`no-analyzable-content`, stale, unavailable) | —                             | —        | 745–1,127               | 982–1,461             | —                                            |
+
+- The resolver logs total resolver time; model time is not instrumented separately. Subtracting the roughly 1 s non-model path (same Jira and Confluence reads) puts model time at about 2–6.3 s.
+- The longest resolver run (7,255 ms) used **29%** of the 25 s Forge UI limit; the 20 s internal model timeout never fired.
+- No page came near 25 s, so the async or Forge Realtime fallback is not needed.
+
+### Defects and limitations found (not fixed; no redeploy)
+
+1. **Intermittent `output-incomplete` rejections (high).**
+   - 5 of 9 real model calls were rejected whole: `ADR-93` 3 of 3, `ADR-91` 2 of 3. This blocked the contradiction candidate in 2 of 3 runs.
+   - Fail-closed behaviour was correct, but the feature is unreliable as shipped.
+   - All 5 rejections took 6.8–7.3 s (resolver) whatever the input size (501 vs 12,142 characters). That points to output stopping at a fixed length, most likely the `CLAIM_LIMITS.maxOutputTokens` 1,500 cap.
+   - Not proven: the adapter folds `length` and any unrecognised `finish_reason` into the same `output-incomplete`, and logs neither.
+   - Proposed next increment, needing approval:
+     - log the closed finish category (`length` / `other`);
+     - raise the cap (for example 4,000) and/or tighten the prompt (shorter rationales, fewer relations);
+     - re-verify.
+2. **Trashed Confluence pages are treated as available (medium; data minimisation).**
+   - Confluence `GET /wiki/api/v2/pages/{id}` returns **200 with `status: "trashed"`**, and `confluence.client.ts` only checks the HTTP status.
+   - A page trashed after collection was re-read and its content sent to the model (`completed`, 3,554 ms). Purged pages correctly return 404 and `page-unavailable`.
+   - The same gap affects normal Confluence collection. Fix: treat `status !== 'current'` as unavailable.
+3. **Prose clipping at collection is not disclosed (low).**
+   - `adfMetadata.ts` clips each prose line to 240 characters (`clip(trimmed, 240)`) without setting `truncated`. The claim input never reports `segment-limit` for prose, and the disclosure only showed `prose-budget` for `ADR-93`, whose paragraphs average 256 characters.
+   - A page of 241–300-character lines within budget would be shown as untruncated, and its candidates could be tiered `advisory`.
+4. **Candidate cards look like risk findings (low; UI).**
+   - Candidates render inside `ul.finding-list`, so `.finding-list > li` (danger border and red background) overrides `.semantic-card`'s dashed purple style.
+   - Every AI candidate, including `consistent` ones, looks like a critical risk finding, which contradicts "not scored".
+   - Also, excerpts show doubled quotes: the JSX adds `“…”` and Atlaskit's css-reset adds `blockquote::before/::after` quotes.
+
+- **Limitation:** semantic results from before a Confluence refresh stay visible after the refresh (the stale `ADR-90` notice remained). Cosmetic.
+- **Limitation:** the model did not extract `ADR-91`'s Page Properties `Decision` row. It extracted `Status: Decided` as a `decision` claim instead, `advisory`. This is model quality, not a contract violation.
+
+### Admin-consent wording
+
+The CLI upgrade's consent screen was not observed and was not re-triggered: no manifest change and no reinstall. Readback on 2026-12-12 from **Atlassian Administration → Connected apps → contextguard → Details** (environment `Development`, version `6.0.0`, `Up to date`, `RUNS ON ATLASSIAN`):
+
+- **"AI MODELS":** "Access to Atlassian-hosted AI models — Enabled. This app uses features that require access to the following AI models hosted on the Atlassian platform: Anthropic Claude. Disabling this prevents the app from using AI-powered features. Keeping this enabled still meets Runs on Atlassian requirements." The page offers a `Disable access to AI models` control, which was not clicked.
+- **Authorisation (permissions) tab:** lists only `App Storage scope`, `View Jira issue data` and `Teamwork Graph access`, with **no Forge LLMs or AI wording**.
+- **Data management:** "This app has permission to communicate with 0 URLs".
+- **Audit log** (last 7 days): `Showing 0 activities`, so there is no consent or upgrade record.
+- A banner notes some details are hidden while app sharing is disabled.
+
+**Documentation gap:** installation details do disclose Forge LLMs use (Anthropic Claude, enabled, admin-disableable). But the wording of the consent prompt an admin sees during install or upgrade is still unobserved, the permissions list does not mention it, and no consent record was found in the audit log. Before any distribution, verify the consent screen in a fresh interactive install on a test site.
+
+### Cleanup
+
+- Deleted `PAY-175`–`PAY-179` (`204`; `GET` `404`) and Fix Version `10044` (`204`/`404`).
+- Trashed then purged `4980738`, `5013505`, `5013550` and `4947971` (`204`/`204`; `GET` `404`). `5013528` was purged during check 7 (`204`; `404`).
+- Deleted the temporary snapshot.
+- After cleanup:
+  - PAY issues: only `PAY-1`, `PAY-2`, both unmodified (last updated 2026-11-05 and 2026-11-12).
+  - PAY versions: only `Atlas Payments v4.2`.
+  - `SD`: the same 4 current pages, and only the pre-existing trashed `ContextGuard Stale Verification Page`.
+  - `Atlas Payments v4.2` was `65 / 100` after a full reload.
+- The environment is back to its prior state.
+
+### Open data-handling enquiry (D8)
+
+`docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md` is still **unsent**; the user will review and send it. Until a written reply arrives: development environment only, synthetic data only, not enabled for production or real releases.
 
 ## Phase 4 semantic claims Increment 1 — opt-in foundation, no model configured — 2026-12-12 (local; deployed baseline remains 5.8.0; not deployed by decision D7)
 
