@@ -199,6 +199,7 @@ The confirmed output cap in `6.0.0` was **1,500** tokens (`CLAIM_LIMITS.maxOutpu
 **Also (no decision change):**
 
 - Clipped prose lines are recorded in `structuredMetadata.clippedProseLines` and disclosed to claims as `prose-line-limit`, which tiers candidates `needs-review`. The 240-character limit and the drift-facing `truncated` flag are unchanged.
+- Extended on 2026-12-12 (still no decision change): headings clipped at 160 characters and Page Properties rows with a value clipped at 160 or a key clipped at 60 are recorded in `clippedHeadings` / `clippedPageProperties`. They are disclosed as `heading-limit` / `property-limit` when sent, and tier candidates `needs-review`. All clipping reasons are shown as one combined clause. Limits and drift behaviour are unchanged.
 - Candidates move out of `.finding-list`. Danger styling is kept only for a `contradicts` relation, and the duplicate css-reset quote marks are removed.
 
 **Reason:**

@@ -6,8 +6,10 @@ import type {
 } from '../types/confluence';
 import { TEXT_LIMITS } from './adfText';
 
-const MAX_SNIPPET_CHARS = 160;
-const MAX_KEY_CHARS = 60;
+/** Characters kept from one heading, Page Properties value or status macro. */
+export const MAX_SNIPPET_CHARS = 160;
+/** Characters kept from one Page Properties key. */
+export const MAX_KEY_CHARS = 60;
 const MAX_HEADINGS = 80;
 const MAX_PROPERTIES = 80;
 const MAX_STATUS_MACROS = 80;
@@ -20,8 +22,13 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
     ? (value as Record<string, unknown>)
     : undefined;
 
+const normalize = (value: string) => value.trim().replace(/\s+/g, ' ');
+/** True when `clip(value, maxLength)` would shorten the value. */
+const exceeds = (value: string, maxLength = MAX_SNIPPET_CHARS) =>
+  normalize(value).length > maxLength;
+
 function clip(value: string, maxLength = MAX_SNIPPET_CHARS): string {
-  const normalized = value.trim().replace(/\s+/g, ' ');
+  const normalized = normalize(value);
   return normalized.length <= maxLength
     ? normalized
     : `${normalized.slice(0, Math.max(0, maxLength - 1))}…`;
@@ -66,6 +73,8 @@ export function extractConfluenceStructuredMetadata(
   const statusMacros: ConfluenceStatusMacro[] = [];
   const proseLines: string[] = [];
   const clippedProseLines: number[] = [];
+  const clippedHeadings: number[] = [];
+  const clippedPageProperties: number[] = [];
 
   let elements = 0;
   let truncated = false;
@@ -153,16 +162,17 @@ export function extractConfluenceStructuredMetadata(
       if (!inDetails && !keyIsHeader && pageProperties.length >= MAX_PROPERTIES) continue;
 
       const ignoredStatuses: string[] = [];
-      const rawKey = clip(
-        collectInlineText(keyCell, depth + 1, ignoredStatuses, 'table'),
-        MAX_KEY_CHARS,
-      );
+      const keyText = collectInlineText(keyCell, depth + 1, ignoredStatuses, 'table');
+      const rawKey = clip(keyText, MAX_KEY_CHARS);
       const cellStatuses: string[] = [];
-      const rawVal = clip(collectInlineText(valCell, depth + 1, cellStatuses, 'table'));
+      const valText = collectInlineText(valCell, depth + 1, cellStatuses, 'table');
+      const rawVal = clip(valText);
       if (!rawKey || !rawVal) continue;
       if (!inDetails && !keyIsHeader && rawKey.length > 40) continue;
 
       if (pageProperties.length < MAX_PROPERTIES) {
+        if (exceeds(keyText, MAX_KEY_CHARS) || exceeds(valText))
+          clippedPageProperties.push(pageProperties.length);
         pageProperties.push({
           key: rawKey,
           value: rawVal,
@@ -197,8 +207,10 @@ export function extractConfluenceStructuredMetadata(
           ? level
           : 1;
       const headingStatuses: string[] = [];
-      const text = clip(collectInlineText(node, depth + 1, headingStatuses, 'heading'));
+      const raw = collectInlineText(node, depth + 1, headingStatuses, 'heading');
+      const text = clip(raw);
       if (text && headings.length < MAX_HEADINGS) {
+        if (exceeds(raw)) clippedHeadings.push(headings.length);
         headings.push({ level: safeLevel, text });
       }
       return;
@@ -272,8 +284,10 @@ export function extractConfluenceStructuredMetadata(
     statusMacros,
     proseLines,
     // Separate from `truncated`, which deterministic drift rules read as "content incomplete":
-    // a clipped line keeps its first 239 characters, so drift behaviour is unchanged.
+    // clipped text keeps its leading characters exactly as before, so drift behaviour is unchanged.
     ...(clippedProseLines.length > 0 ? { clippedProseLines } : {}),
+    ...(clippedHeadings.length > 0 ? { clippedHeadings } : {}),
+    ...(clippedPageProperties.length > 0 ? { clippedPageProperties } : {}),
     truncated,
   };
 }

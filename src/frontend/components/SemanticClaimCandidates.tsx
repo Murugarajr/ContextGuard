@@ -93,9 +93,21 @@ const TIER_REASON: Record<ClaimTierReason, string> = {
   'corroborated-by-drift-rule': 'a deterministic drift rule matched this page',
 };
 
-const TRUNCATION: Record<ClaimTruncationReason, string> = {
+/** Text shortened at collection; disclosed together as one clause (see `truncationText`). */
+const CLIPPING: Record<ClippingReason, string> = {
+  'prose-line-limit': 'paragraph lines were longer than 240 characters',
+  'heading-limit': 'headings were longer than 160 characters',
+  'property-limit':
+    'Page Properties rows had a value longer than 160 characters or a key longer than 60',
+};
+type ClippingReason = Extract<
+  ClaimTruncationReason,
+  'prose-line-limit' | 'heading-limit' | 'property-limit'
+>;
+const isClipping = (reason: ClaimTruncationReason): reason is ClippingReason => reason in CLIPPING;
+
+const TRUNCATION: Record<Exclude<ClaimTruncationReason, ClippingReason>, string> = {
   'source-metadata-truncated': 'page structure was truncated at collection',
-  'prose-line-limit': 'some paragraph lines were longer than 240 characters and were shortened',
   'segment-limit': 'some passages or rows exceeded per-item limits',
   'prose-budget': 'paragraph text exceeded its character budget',
   'issue-limit': `more than ${CLAIM_LIMITS.issuesPerPage} issues reference this page`,
@@ -117,6 +129,30 @@ const NOT_COLLECTED: Record<string, string> = {
   'site-unavailable': 'site unavailable',
   'site-lookup-failed': 'site lookup failed',
 };
+
+/**
+ * One disclosure for all truncation reasons. Clipping reasons merge into a single clause in a fixed
+ * order (paragraphs, headings, Page Properties), placed where the first of them appears; the rest
+ * keep their own wording. Each reason appears at most once.
+ */
+export function truncationText(reasons: readonly ClaimTruncationReason[]): string {
+  const unique = [...new Set(reasons)];
+  const clipped = (Object.keys(CLIPPING) as ClippingReason[]).filter((reason) =>
+    unique.includes(reason),
+  );
+  const clause =
+    clipped.length === 0
+      ? undefined
+      : clipped.length === 1
+        ? `some ${CLIPPING[clipped[0]!]} and were shortened`
+        : `some ${clipped.map((reason) => CLIPPING[reason]).join(', and some ')}; these were shortened`;
+  const parts: string[] = [];
+  for (const reason of unique) {
+    if (!isClipping(reason)) parts.push(TRUNCATION[reason]);
+    else if (clause && !parts.includes(clause)) parts.push(clause);
+  }
+  return parts.join('; ');
+}
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
@@ -479,10 +515,7 @@ function PageResult({
 function InputNotes({ input }: { input: ClaimInputDisclosure }) {
   const redactions = Object.entries(input.redactions) as [ClaimRedactionKind, number][];
   const notes: string[] = [];
-  if (input.truncated)
-    notes.push(
-      `Input truncated: ${input.truncationReasons.map((reason) => TRUNCATION[reason]).join('; ')}.`,
-    );
+  if (input.truncated) notes.push(`Input truncated: ${truncationText(input.truncationReasons)}.`);
   if (redactions.length > 0)
     notes.push(
       `Redacted before sending: ${redactions.map(([kind, count]) => plural(count, REDACTION[kind])).join(', ')}.`,

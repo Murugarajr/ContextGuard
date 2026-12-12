@@ -3,7 +3,9 @@ import { extractAcceptanceCriteria, extractJiraText } from '../../src/shared/con
 import { buildClaimInput } from '../../src/shared/semantic/claimInput';
 import {
   extractConfluenceStructuredMetadata,
+  MAX_KEY_CHARS,
   MAX_PROSE_LINE_CHARS,
+  MAX_SNIPPET_CHARS,
 } from '../../src/shared/context/adfMetadata';
 import { extractPageCues } from '../../src/shared/drift/pageCues';
 import { validateClaimOutput } from '../../src/shared/semantic/claimSchema';
@@ -319,5 +321,166 @@ describe('prose lines clipped at collection (6.1.0)', () => {
 
   it('leaves unclipped pages untruncated', () => {
     expect(ready().disclosure.truncationReasons).not.toContain('prose-line-limit');
+  });
+});
+
+describe('headings and Page Properties clipped at collection', () => {
+  const longHeading =
+    `Decision: refunds above 500 EUR require manual approval ${'and a documented reason for every exception '.repeat(3)}`.trim();
+  const longValue =
+    `Refunds above 500 EUR require manual approval by a finance reviewer before any payout ${'with an audit note recorded for each case '.repeat(3)}`.trim();
+  const longKey = 'Approval rule for refunds above 500 EUR in every market we serve';
+  const longProse =
+    `Refunds above 500 EUR require manual approval. ${'Detail clause. '.repeat(20)}`.trim();
+
+  function claimFor(input: ReturnType<typeof ready>, segmentId: string, excerpt: string) {
+    const validation = validateClaimOutput(
+      validReply(input, [
+        {
+          id: 'c1',
+          subject: 'Refunds above 500 EUR',
+          predicate: 'require',
+          object: 'manual approval',
+          constraint: null,
+          kind: 'decision',
+          sourceLocation: segmentId,
+          evidenceExcerpt: excerpt,
+          confidence: 0.95,
+          relations: [],
+        },
+      ]),
+      input,
+    );
+    if (validation.state !== 'valid') throw new Error(`expected valid, got ${validation.state}`);
+    return tierClaim(validation.claims[0]!, input);
+  }
+
+  it('records clipped headings and Page Properties rows without setting truncated', () => {
+    expect(longHeading.length).toBeGreaterThan(MAX_SNIPPET_CHARS);
+    expect(longValue.length).toBeGreaterThan(MAX_SNIPPET_CHARS);
+    expect(longKey.length).toBeGreaterThan(MAX_KEY_CHARS);
+    const meta = extractConfluenceStructuredMetadata(
+      doc(
+        heading(2, 'Decision'),
+        heading(2, longHeading),
+        heading(3, 'x'.repeat(MAX_SNIPPET_CHARS)),
+        pageProperties([
+          ['Status', 'Accepted'],
+          ['Decision', longValue],
+          [longKey, 'Finance reviewer'],
+          ['Exact', 'y'.repeat(MAX_SNIPPET_CHARS)],
+        ]),
+      ),
+    )!;
+    expect(meta.clippedHeadings).toEqual([1]);
+    expect(meta.clippedPageProperties).toEqual([1, 2]);
+    expect(meta.headings[1]!.text).toHaveLength(MAX_SNIPPET_CHARS);
+    expect(meta.headings[1]!.text.endsWith('…')).toBe(true);
+    expect(meta.pageProperties[1]!.value).toHaveLength(MAX_SNIPPET_CHARS);
+    expect(meta.pageProperties[2]!.key).toHaveLength(MAX_KEY_CHARS);
+    expect(meta.truncated).toBe(false);
+    const plain = extractConfluenceStructuredMetadata(adrDocument)!;
+    expect(plain).not.toHaveProperty('clippedHeadings');
+    expect(plain).not.toHaveProperty('clippedPageProperties');
+  });
+
+  it('discloses a sent clipped heading as heading-limit and tiers its claims needs-review', () => {
+    const input = ready(
+      claimSource({ data: pageDataFor(doc(heading(2, longHeading), paragraph(text('Short.')))) }),
+    );
+    expect(input.disclosure.truncated).toBe(true);
+    expect(input.disclosure.truncationReasons).toEqual(['heading-limit']);
+    const tiered = claimFor(input, 'h:1', 'refunds above 500 EUR require manual approval');
+    expect(tiered.tier).toBe('needs-review');
+    expect(tiered.tierReasons).toEqual(['input-truncated']);
+  });
+
+  it('discloses a sent clipped Page Properties value as property-limit and tiers its claims needs-review', () => {
+    const input = ready(
+      claimSource({ data: pageDataFor(doc(pageProperties([['Decision', longValue]]))) }),
+    );
+    expect(input.disclosure.truncationReasons).toEqual(['property-limit']);
+    const tiered = claimFor(
+      input,
+      'prop:1',
+      'Decision: Refunds above 500 EUR require manual approval',
+    );
+    // A confident claim from a structured source would otherwise be advisory.
+    expect(tiered.tier).toBe('needs-review');
+    expect(tiered.tierReasons).toEqual(['input-truncated']);
+  });
+
+  it('discloses a Page Properties key clipped at 60 characters as property-limit', () => {
+    const input = ready(
+      claimSource({ data: pageDataFor(doc(pageProperties([[longKey, 'Finance reviewer']]))) }),
+    );
+    expect(input.disclosure.truncationReasons).toEqual(['property-limit']);
+  });
+
+  it('reports each clipping reason once when paragraphs, headings and properties are all clipped', () => {
+    const input = ready(
+      claimSource({
+        data: pageDataFor(
+          doc(
+            heading(2, longHeading),
+            heading(2, `${longHeading} again`),
+            pageProperties([
+              ['Decision', longValue],
+              ['Rationale', `${longValue} too`],
+            ]),
+            paragraph(text(longProse)),
+            paragraph(text(`${longProse} more`)),
+          ),
+        ),
+      }),
+    );
+    expect([...input.disclosure.truncationReasons].sort()).toEqual([
+      'heading-limit',
+      'property-limit',
+      'prose-line-limit',
+    ]);
+  });
+
+  it('does not disclose clipped structure that is not sent', () => {
+    const headings = Array.from({ length: CLAIM_LIMITS.headings }, (_, index) =>
+      heading(2, `Heading ${index}`),
+    );
+    const input = ready(
+      claimSource({
+        data: pageDataFor(doc(...headings, heading(2, longHeading), paragraph(text('Short.')))),
+      }),
+    );
+    expect(input.disclosure.truncationReasons).toContain('segment-limit');
+    expect(input.disclosure.truncationReasons).not.toContain('heading-limit');
+  });
+
+  it('leaves pages without clipping untruncated', () => {
+    expect(ready().disclosure.truncated).toBe(false);
+    expect(ready().disclosure.truncationReasons).toEqual([]);
+  });
+
+  it('keeps deterministic drift cues identical when headings and properties are clipped', () => {
+    const data = pageDataFor(
+      doc(
+        heading(1, `Status: Superseded by ADR-9. ${longHeading}`),
+        pageProperties([
+          ['Status', `Superseded by ADR-9. ${longValue}`],
+          ['Decision', longValue],
+        ]),
+        paragraph(text('Short.')),
+      ),
+    );
+    const meta = data.structuredMetadata!;
+    expect(meta.clippedHeadings).toEqual([0]);
+    expect(meta.clippedPageProperties).toEqual([0, 1]);
+    expect(meta.truncated).toBe(false);
+    const page = { title: 'ADR-7', version: 3, content: data.content };
+    const cues = extractPageCues({ ...page, structuredMetadata: meta });
+    const withoutMarkers = extractPageCues({
+      ...page,
+      structuredMetadata: { ...meta, clippedHeadings: undefined, clippedPageProperties: undefined },
+    });
+    expect(cues).toEqual(withoutMarkers);
+    expect(cues.supersededStatus).toBe('superseded');
   });
 });

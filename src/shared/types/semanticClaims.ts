@@ -105,6 +105,8 @@ export type ClaimRedactionKind = 'email' | 'account-id' | 'token' | 'url';
 export type ClaimTruncationReason =
   | 'source-metadata-truncated'
   | 'prose-line-limit'
+  | 'heading-limit'
+  | 'property-limit'
   | 'segment-limit'
   | 'prose-budget'
   | 'issue-limit'

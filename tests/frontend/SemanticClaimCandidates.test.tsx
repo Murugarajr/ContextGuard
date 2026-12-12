@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { invoke } from '@forge/bridge';
-import { SemanticClaimCandidates } from '../../src/frontend/components/SemanticClaimCandidates';
+import {
+  SemanticClaimCandidates,
+  truncationText,
+} from '../../src/frontend/components/SemanticClaimCandidates';
 import { claimEvidenceKey } from '../../src/frontend/hooks/useSemanticClaims';
 import { buildClaimInput } from '../../src/shared/semantic/claimInput';
 import { validateClaimOutput } from '../../src/shared/semantic/claimSchema';
@@ -215,6 +218,66 @@ describe('SemanticClaimCandidates', () => {
         /Input truncated: some paragraph lines were longer than 240 characters and were shortened\./,
       ),
     ).toBeTruthy();
+  });
+
+  it('discloses headings and Page Properties shortened at collection in one combined note', async () => {
+    const result = completed();
+    if (result.state !== 'completed') throw new Error('fixture');
+    result.input = {
+      ...result.input,
+      truncated: true,
+      truncationReasons: ['heading-limit', 'prose-line-limit', 'property-limit'],
+    };
+    mockedInvoke.mockResolvedValueOnce(configuredStatus).mockResolvedValueOnce(ok(result));
+    const { panel } = renderPanel();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Analyze decision claims' }));
+    await userEvent.click(
+      await within(panel).findByRole('button', { name: 'Send 1 page for analysis' }),
+    );
+    const note = (await within(panel).findByText(/Input truncated:/)).textContent!;
+    expect(note).toContain(
+      'Input truncated: some paragraph lines were longer than 240 characters, and some headings were longer than 160 characters, and some Page Properties rows had a value longer than 160 characters or a key longer than 60; these were shortened.',
+    );
+    expect(note.match(/Input truncated/g)).toHaveLength(1);
+    expect(note.match(/shortened/g)).toHaveLength(1);
+  });
+
+  it('words each clipping case once and keeps other truncation reasons', () => {
+    expect(truncationText(['prose-line-limit'])).toBe(
+      'some paragraph lines were longer than 240 characters and were shortened',
+    );
+    expect(truncationText(['heading-limit'])).toBe(
+      'some headings were longer than 160 characters and were shortened',
+    );
+    expect(truncationText(['property-limit'])).toBe(
+      'some Page Properties rows had a value longer than 160 characters or a key longer than 60 and were shortened',
+    );
+    expect(truncationText(['property-limit', 'heading-limit'])).toBe(
+      'some headings were longer than 160 characters, and some Page Properties rows had a value longer than 160 characters or a key longer than 60; these were shortened',
+    );
+    expect(
+      truncationText(['prose-budget', 'heading-limit', 'heading-limit', 'prose-line-limit']),
+    ).toBe(
+      'paragraph text exceeded its character budget; some paragraph lines were longer than 240 characters, and some headings were longer than 160 characters; these were shortened',
+    );
+    expect(truncationText(['segment-limit'])).toBe(
+      'some passages or rows exceeded per-item limits',
+    );
+    expect(truncationText([])).toBe('');
+  });
+
+  it('shows no truncation note when nothing was shortened', async () => {
+    const result = completed();
+    if (result.state !== 'completed') throw new Error('fixture');
+    result.input = { ...result.input, truncated: false, truncationReasons: [] };
+    mockedInvoke.mockResolvedValueOnce(configuredStatus).mockResolvedValueOnce(ok(result));
+    const { panel } = renderPanel();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Analyze decision claims' }));
+    await userEvent.click(
+      await within(panel).findByRole('button', { name: 'Send 1 page for analysis' }),
+    );
+    await within(panel).findByRole('listitem', { name: /Claim candidate: Refunds/ });
+    expect(within(panel).queryByText(/Input truncated/)).toBeNull();
   });
 
   it('suppresses the css-reset blockquote marks and keeps candidates off the danger list style', () => {

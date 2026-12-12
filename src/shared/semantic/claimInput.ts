@@ -80,16 +80,33 @@ export function buildClaimInput(source: ClaimInputSource): ClaimInputBuild {
   const defined = (items: (ClaimInputSegment | undefined)[]) =>
     items.filter((item): item is ClaimInputSegment => item !== undefined);
 
+  // Segment ids of headings and Page Properties rows shortened at collection.
+  const clippedStructure = new Map<string, ClaimTruncationReason>();
+  const clippedHeadings = new Set(metadata.clippedHeadings ?? []);
+  const clippedProperties = new Set(metadata.clippedPageProperties ?? []);
+  const flagged = (
+    segment: ClaimInputSegment | undefined,
+    clipped: boolean,
+    reason: ClaimTruncationReason,
+  ) => {
+    if (segment && clipped) clippedStructure.set(segment.id, reason);
+    return segment;
+  };
+
   const pageSegments = defined([
     title
       ? make('page.title', 'title', 'Page title', title, CLAIM_LIMITS.titleCharacters)
       : undefined,
     ...capped(metadata.pageProperties, CLAIM_LIMITS.pageProperties).map((row, index) =>
-      make(
-        `prop:${index + 1}`,
-        'property',
-        `Page Properties row ${index + 1}`,
-        [`${row.key}: ${row.value}`, ...row.statusMacros].join(' '),
+      flagged(
+        make(
+          `prop:${index + 1}`,
+          'property',
+          `Page Properties row ${index + 1}`,
+          [`${row.key}: ${row.value}`, ...row.statusMacros].join(' '),
+        ),
+        clippedProperties.has(index),
+        'property-limit',
       ),
     ),
     ...capped(metadata.statusMacros, CLAIM_LIMITS.statusMacros).map((macro, index) =>
@@ -107,7 +124,11 @@ export function buildClaimInput(source: ClaimInputSource): ClaimInputBuild {
         )
       : []),
     ...capped(metadata.headings, CLAIM_LIMITS.headings).map((heading, index) =>
-      make(`h:${index + 1}`, 'heading', `Heading ${index + 1} (H${heading.level})`, heading.text),
+      flagged(
+        make(`h:${index + 1}`, 'heading', `Heading ${index + 1} (H${heading.level})`, heading.text),
+        clippedHeadings.has(index),
+        'heading-limit',
+      ),
     ),
   ]);
 
@@ -215,6 +236,10 @@ export function buildClaimInput(source: ClaimInputSource): ClaimInputBuild {
   // disclosed by that budget's reason.
   if ([...clippedSent].some((position) => position < prose.length))
     truncation.add('prose-line-limit');
+  for (const segment of pageSegments) {
+    const reason = clippedStructure.get(segment.id);
+    if (reason) truncation.add(reason);
+  }
 
   const issueSegments = issueGroups.flatMap((group) => [
     ...group.segments,

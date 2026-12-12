@@ -55,6 +55,16 @@ export type ConfluenceStructuredMetadata = {
    * Absent when no line was clipped. Does not set `truncated` (drift rules read that flag).
    */
   clippedProseLines?: number[];
+  /**
+   * Zero-based indexes into `headings` of headings clipped to 160 characters at collection.
+   * Absent when none was clipped. Does not set `truncated`.
+   */
+  clippedHeadings?: number[];
+  /**
+   * Zero-based indexes into `pageProperties` of rows whose value was clipped to 160 characters or
+   * whose key was clipped to 60 at collection. Absent when none was clipped. Does not set `truncated`.
+   */
+  clippedPageProperties?: number[];
   truncated: boolean;
 };
 

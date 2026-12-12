@@ -4,6 +4,78 @@ Updated: 2026-12-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Phase 4 semantic claims: disclose heading and Page Properties clipping — prepared locally, not deployed — 2026-12-12
+
+Completes the evidence-transparency fix from `6.1.0`. Paragraph lines clipped at 240 characters were already disclosed, but headings and Page Properties values clipped at 160 characters (and keys at 60) were shortened silently. The text sent to the model could therefore differ from the page without any notice.
+
+Nothing was deployed or pushed, and no model calls were made. `manifest.yml`, scopes, dependencies, backend model calls, the development-only guard (D8), deployment configuration and the synthetic-data restriction are unchanged.
+
+**Behaviour:**
+
+- **Collection** (`src/shared/context/adfMetadata.ts`) uses the same mechanism as `clippedProseLines`:
+  - `structuredMetadata.clippedHeadings` lists headings clipped at 160 characters;
+  - `structuredMetadata.clippedPageProperties` lists Page Properties rows whose value was clipped at 160 or key at 60.
+  - Both are index arrays, absent when nothing was clipped.
+  - Neither sets `truncated`, the flag deterministic drift reads as "content incomplete".
+  - The limits (`MAX_SNIPPET_CHARS = 160`, `MAX_KEY_CHARS = 60`, now exported) and the clipped text itself are unchanged.
+- **Claim input** (`src/shared/semantic/claimInput.ts`):
+  - a clipped heading adds the truncation reason `heading-limit`, and a clipped row adds `property-limit`;
+  - only when that segment is actually sent after the per-type caps and the total-budget trim;
+  - a clipped item that is not sent is already covered by that cap's or budget's own reason.
+- **Tiering:** unchanged code. Any truncation reason makes the input `truncated`, which tiers every candidate from that page `needs-review` (`input-truncated`), as for paragraphs. A confident claim from a Page Properties row, which would otherwise be `advisory`, becomes `needs-review`.
+- **Disclosure** (`truncationText` in `SemanticClaimCandidates.tsx`): the three clipping reasons merge into one clause in a fixed order (paragraphs, headings, Page Properties). It sits in the single "Input truncated: …" note, and each reason appears at most once. Other reasons keep their wording.
+  - Paragraphs only (unchanged): "Input truncated: some paragraph lines were longer than 240 characters and were shortened."
+  - Headings only: "Input truncated: some headings were longer than 160 characters and were shortened."
+  - Page Properties only: "Input truncated: some Page Properties rows had a value longer than 160 characters or a key longer than 60 and were shortened."
+  - Mixed (all three): "Input truncated: some paragraph lines were longer than 240 characters, and some headings were longer than 160 characters, and some Page Properties rows had a value longer than 160 characters or a key longer than 60; these were shortened."
+  - With other reasons, for example: "Input truncated: paragraph text exceeded its character budget; some paragraph lines were longer than 240 characters, and some headings were longer than 160 characters; these were shortened."
+  - Nothing clipped: no truncation note.
+
+**Files:**
+
+- `src/shared/types/confluence.ts`
+- `src/shared/types/semanticClaims.ts`
+- `src/shared/context/adfMetadata.ts`
+- `src/shared/semantic/claimInput.ts`
+- `src/frontend/components/SemanticClaimCandidates.tsx`
+- `tests/semantic/claimInput.test.ts`
+- `tests/frontend/SemanticClaimCandidates.test.tsx`
+- `IMPLEMENTATION_STATUS.md`
+- `DECISIONS.md`
+
+**Tests:** 11 new tests, 60 files / 902 tests. They cover:
+
+- collection records clipped headings, values and keys (and not text exactly at the limit) without setting `truncated`, and an unclipped page has no markers;
+- a clipped heading gives `heading-limit`, and its claim is `needs-review` with only `input-truncated` as the reason;
+- a clipped value gives `property-limit`, and a confident Page Properties claim is `needs-review`;
+- a clipped key gives `property-limit`;
+- mixed clipping gives each reason once;
+- a clipped heading beyond the heading cap is not disclosed as `heading-limit`, only `segment-limit`;
+- no clipping gives no truncation;
+- drift cues are identical with and without the markers on a page whose clipped heading and `Status` row say "Superseded" (`supersededStatus` is still `superseded`);
+- frontend: one combined note without duplication, the wording for each case and their combinations, and no note when nothing was shortened.
+
+Two mutation checks were caught (4 tests each): never adding the structure reasons, and never recording clipped headings. `npm run lint`, `format:check`, `test`, `build` and `check` pass.
+
+**Live verification plan (after an approved development deploy; expected a minor version within 6, with no consent prompt):**
+
+1. Create fresh temporary synthetic `PAY`/`SD` data: one Fix Version and four issues, each referencing its own page.
+   - **A:** one heading over 160 characters, short paragraphs.
+   - **B:** a Page Properties `Decision` value over 160 characters.
+   - **C:** a paragraph over 240 characters, a heading over 160 and a Page Properties value over 160.
+   - **D:** nothing over any limit.
+2. Collect Confluence and analyze all four pages (4 model calls). Expected:
+   - **A:** "some headings were longer than 160 characters and were shortened"; every candidate `needs-review` with "input was truncated".
+   - **B:** the Page Properties wording; every candidate `needs-review`, including any from the `Decision` row.
+   - **C:** one combined note with each clause once; every candidate `needs-review`.
+   - **D:** no truncation note; candidates tiered as before.
+3. Check the response's `input.truncationReasons`: A `heading-limit`, B `property-limit`, C all three, D none.
+4. Check drift and staleness for the release: the same results as the same pages would have given before this change (no new not-evaluated items, no `truncated` source).
+5. Check the logs: one `semantic_claims` line per page with `stop: normal`, and nothing sensitive.
+6. Delete and purge all temporary data. Confirm `Atlas Payments v4.2` is still `65 / 100`.
+
+**Not covered:** status macro text is also clipped at 160 characters (and colours at 32). Confluence status lozenges are short, so this is not disclosed; a follow-up could add it the same way.
+
 ## Phase 4 semantic claims: clear stale results on evidence change — deployed to development (`6.2.0`) and live-verified — 2026-12-12
 
 Fixes the limitation recorded in the `6.1.0` re-verification: semantic results from an earlier run stayed visible after a Confluence refresh until the next run, so model output could look as if it described the current page version. This is a frontend-only change, so it needs no new scopes. `manifest.yml`, scopes, dependencies, the development-only guard (D8), deployment configuration and the synthetic-data restriction are unchanged. Committed as `9011f07`, deployed to `development` as **6.2.0** and live-verified on fresh synthetic data (see `6.2.0` live verification below). No model calls were made while preparing the change.
