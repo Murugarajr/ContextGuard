@@ -36,7 +36,7 @@ Issues 1 to 3 include acceptance criteria, so each shows one problem only. All t
 4. It creates the page, the release, the issues and then the link, all as the signed-in user. The page comes first because it is the most likely step to be refused, and stopping there leaves nothing behind.
 5. It opens the new release and lists everything it made, with links.
 
-If a step fails, it stops and lists what was already created. It never retries a write automatically, because that could create duplicates.
+If a step fails, it stops and lists what was already created. It does not repeat a write that may have succeeded, because that could create duplicates. The one retry is for the first issue: if Jira clearly refuses to assign it to the user, it is created without an assignee.
 
 Without Confluence, or if the user chooses not to add a page, it continues without issue 3's page and says which finding will be missing (score 50). If Confluence refuses the page, nothing has been created and the user can start again.
 
@@ -120,7 +120,7 @@ The user installed the app from the installation link and ran the demo. Jira and
 2. **The AI section showed a button that cannot work in production.** The backend refuses before reading or sending anything, so no data was at risk. Production `2.1.0` hides the section where AI is off, checked live on `one-atlas-mynq`.
 3. **There was no Rovo.** Atlassian says the [Free plan does not include it](https://www.atlassian.com/software/jira/pricing). The production agent was tested on `one-atlas-mynq` instead: 35, with the same four findings, in 4.5 s. Three dependency queries failed at first and recovered on the automatic retry.
 
-In Mobile Dev, Jira gave the demo issues to the project's default assignee, so a colleague can be assigned demo work.
+In Mobile Dev, Jira gave the demo issues to the project's default assignee, so a colleague can be assigned demo work. The next version assigns them to the person who clicks the button. It is built and tested locally, but not deployed.
 
 ## 8. Decisions
 

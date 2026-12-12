@@ -271,7 +271,8 @@ export function DemoData({
           </ul>
           <p className="muted">
             These are real items that other people in the project can see, and Jira may notify them.
-            ContextGuard creates them as you and can’t delete them.
+            ContextGuard creates them as you, assigns the issues to you where Jira allows it, and
+            can’t delete them.
           </p>
           <div className="semantic-actions">
             <button disabled={busy !== undefined || !space} onClick={() => void create()}>

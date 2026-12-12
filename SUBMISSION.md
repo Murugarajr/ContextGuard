@@ -39,6 +39,8 @@ Live checks used synthetic data. Details are in [IMPLEMENTATION_STATUS.md](IMPLE
 
 ## Demo outline
 
+Drafts of the judge instructions, video script and Devpost text are in [docs/SUBMISSION_DRAFTS.md](docs/SUBMISSION_DRAFTS.md).
+
 The limit in the [product plan](docs/implementation_plan.md) is five minutes. The plan's original script includes a checklist action, pull requests and MCP tools, which are not built, so use this one:
 
 1. **Problem:** a release looks fine on the board, but nobody can say what has changed.

@@ -30,9 +30,10 @@ const FIELD_NAMES: Record<string, string> = {
 };
 const MAX_ISSUE_TYPES = 5;
 
+type IssueType = { id: string; name: string; canAssign: boolean };
 type Prepared = {
   project: { id: string; key: string; name: string };
-  issueType: { id: string; name: string };
+  issueType: IssueType;
   linkTypeId: string;
   origin: string;
 };
@@ -99,7 +100,7 @@ export class DemoDataService {
   /** The first standard issue type that accepts our fields and requires nothing else. */
   private async suitableIssueType(
     projectId: string,
-  ): Promise<{ id: string; name: string } | { releasesOff: true } | { problems: string[] }> {
+  ): Promise<IssueType | { releasesOff: true } | { problems: string[] }> {
     const types = (await this.client.issueTypes(projectId))
       .filter((type) => type.id && type.hierarchyLevel === 0)
       .sort((a, b) => Number(b.name === 'Task') - Number(a.name === 'Task'));
@@ -116,7 +117,8 @@ export class DemoDataService {
           .filter((field) => field.required && !field.hasDefault && !FILLED_FIELDS.has(field.id))
           .map((field) => `${field.name || field.id} is required`),
       ];
-      if (found.length === 0) return { id: type.id, name: type.name };
+      if (found.length === 0)
+        return { id: type.id, name: type.name, canAssign: available.has('assignee') };
       // New team-managed projects have no Fix versions field until Releases is added.
       if (found.length === 1 && !available.has('fixVersions')) releasesOff = true;
       problems ??= found;
@@ -145,7 +147,11 @@ export class DemoDataService {
    * Creates the demo once, as the user, and stops at the first failure. The page comes first
    * because it is the step most likely to be refused, and stopping there leaves nothing behind.
    */
-  async create(projectId: string, spaceId: string | undefined): Promise<DemoResult> {
+  async create(
+    projectId: string,
+    spaceId: string | undefined,
+    accountId?: string,
+  ): Promise<DemoResult> {
     const prepared = await this.prepare(projectId);
     if ('stop' in prepared) return prepared.stop;
     const { project, issueType, linkTypeId, origin } = prepared.ready;
@@ -182,16 +188,26 @@ export class DemoDataService {
       url: `/projects/${encodeURIComponent(project.key)}/versions/${release.id}`,
     });
 
+    // Without an assignee, Jira may give the demo work to the project lead or another colleague.
+    let assignToUser = issueType.canAssign && accountId !== undefined;
     const created = new Map<DemoIssueId, string>();
     for (const issue of demoIssues(pageUrl)) {
-      const result = await this.client.createIssue({
+      const fields = {
         project: { id: project.id },
         issuetype: { id: issueType.id },
         summary: issue.summary,
         description: issue.description,
         labels: issue.labels,
         ...(issue.inRelease ? { fixVersions: [{ id: release.id }] } : {}),
-      });
+      };
+      let result = await this.client.createIssue(
+        assignToUser ? { ...fields, assignee: { accountId } } : fields,
+      );
+      // Jira refuses users it can't assign. A refusal created nothing, so one more try is safe.
+      if (assignToUser && created.size === 0 && !result.ok && result.reason === 'rejected') {
+        assignToUser = false;
+        result = await this.client.createIssue(fields);
+      }
       if (!result.ok) return stopped('issue', result.reason);
       created.set(issue.id, result.id);
       const key = result.key ?? result.id;

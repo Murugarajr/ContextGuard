@@ -227,13 +227,58 @@ describe('creating demo data', () => {
     expect(client.createLink).toHaveBeenCalledTimes(1);
   });
 
+  describe('assignee', () => {
+    const assignable = [...usable, field('assignee')];
+    const assignees = (client: ReturnType<typeof setup>['client']) =>
+      client.createIssue.mock.calls.map(([fields]) => fields.assignee);
+
+    it('gives the issues to the user instead of a default assignee', async () => {
+      const { service, client } = setup();
+      client.fields.mockResolvedValue(assignable);
+      expect(await service.create('100', '77', 'user-1')).toMatchObject({ state: 'created' });
+      expect(assignees(client)).toEqual(Array(5).fill({ accountId: 'user-1' }));
+    });
+
+    it('leaves the choice to Jira when the field is missing or the user is unknown', async () => {
+      const { service, client } = setup();
+      await service.create('100', '77', 'user-1');
+      client.fields.mockResolvedValue(assignable);
+      await service.create('100', '77');
+      expect(assignees(client)).toEqual(Array(10).fill(undefined));
+    });
+
+    it('tries once more without an assignee, only after a clear refusal', async () => {
+      const { service, client } = setup();
+      client.fields.mockResolvedValue(assignable);
+      client.createIssue.mockResolvedValueOnce({ ok: false, reason: 'rejected' });
+      expect(await service.create('100', '77', 'user-1')).toMatchObject({ state: 'created' });
+      expect(assignees(client)).toEqual([{ accountId: 'user-1' }, ...Array(5).fill(undefined)]);
+    });
+
+    it.each([
+      ['uncertain', 1],
+      ['denied', 1],
+      ['rate-limited', 1],
+      ['rejected', 2],
+    ] as const)('stops after %s with %i attempts', async (reason, attempts) => {
+      const { service, client } = setup();
+      client.fields.mockResolvedValue(assignable);
+      client.createIssue.mockResolvedValue({ ok: false, reason });
+      expect(await service.create('100', '77', 'user-1')).toMatchObject({
+        state: 'stopped',
+        reason,
+      });
+      expect(client.createIssue).toHaveBeenCalledTimes(attempts);
+    });
+  });
+
   it.each([
     ['page', 'createPage', 0],
     ['release', 'createRelease', 1],
     ['issue', 'createIssue', 2],
     ['link', 'createLink', 7],
   ] as const)(
-    'stops at the %s step, never retries, and lists what exists',
+    'stops at the %s step, does not repeat it, and lists what exists',
     async (step, method, count) => {
       const { service, client, writes } = setup();
       client[method].mockResolvedValueOnce({ ok: false, reason: 'uncertain' });
@@ -447,6 +492,8 @@ describe('demo transport', () => {
     [401, 'denied'],
     [403, 'denied'],
     [404, 'denied'],
+    [408, 'uncertain'],
+    [409, 'rejected'],
     [429, 'rate-limited'],
     [500, 'uncertain'],
   ])('reports status %i as %s after one attempt', async (status, reason) => {
@@ -487,6 +534,17 @@ describe('demo transport', () => {
 
 describe('demo resolver', () => {
   const context = { accountId: 'user-1', cloudId, extension: { project: { id: '100' } } };
+
+  it('takes the user to assign from Forge, never from the request', async () => {
+    const { service, client } = setup();
+    client.fields.mockResolvedValue([...usable, field('assignee')]);
+    const handlers = createDemoHandlers(service, vi.fn());
+    await handlers.createDemoData({
+      payload: { confirmed: true, accountId: 'someone-else' },
+      context: { ...context, accountId: 'user-1' },
+    });
+    expect(client.createIssue.mock.calls[0]![0].assignee).toEqual({ accountId: 'user-1' });
+  });
 
   it('requires confirmation and a valid space, and takes the project from Forge only', async () => {
     const { service, writes, client } = setup();

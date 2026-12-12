@@ -69,7 +69,8 @@ async function create(send: () => Promise<Response>, needsId = true): Promise<De
     if (!response.ok) {
       if ([401, 403, 404].includes(response.status)) return { ok: false, reason: 'denied' };
       if (response.status === 429) return { ok: false, reason: 'rate-limited' };
-      return { ok: false, reason: response.status < 500 ? 'rejected' : 'uncertain' };
+      // Only a 400 or 409 is a clear refusal that created nothing.
+      return { ok: false, reason: [400, 409].includes(response.status) ? 'rejected' : 'uncertain' };
     }
     if (!needsId) return { ok: true, id: '' };
     const body = object(await response.json());

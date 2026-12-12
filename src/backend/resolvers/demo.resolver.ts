@@ -56,7 +56,12 @@ export function createDemoHandlers(
         if (input.confirmed !== true)
           throw new AppError('INVALID_INPUT', 'Confirm the demo data before creating it.');
         const spaceId = input.spaceId === undefined ? undefined : numericId(input.spaceId);
-        const result = await service.create(projectId, spaceId);
+        const { accountId } = record(request.context);
+        const result = await service.create(
+          projectId,
+          spaceId,
+          typeof accountId === 'string' && accountId ? accountId : undefined,
+        );
         logResult('create', result);
         return result;
       }),
