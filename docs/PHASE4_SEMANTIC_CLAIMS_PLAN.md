@@ -67,20 +67,20 @@ Not sent: `content.text` (it still contains mention display names and code block
   - email addresses
   - Atlassian account IDs (`\d{6}:[0-9a-f-]{36}` and 24-hex forms)
   - tokens: `ATATT…`, `eyJ…` JWT shapes, `sk-…`, `ghp_…`, `xox[abp]-…`, `AKIA…`, PEM blocks
-  - URLs with credentials or query strings (reduced to `[link]`)
+  - every URL (reduced to `[link]`; links can carry credentials, query tokens or identities)
 - Control characters are stripped, whitespace collapsed, and any segment-delimiter text inside content is escaped.
 - The UI shows redaction counts by kind, never the values.
 
 ### 3.4 Partial or unavailable evidence
 
-| Condition                                                    | Behaviour                                                                                                      |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| Page `unavailable`, `denied` or `failed`, or `not-collected` | Not sent. `not-evaluated` with the collector reason.                                                           |
-| `structuredMetadata.truncated`, or content `partial`         | Sent, with `inputTruncated: true` disclosed. Every candidate from that page is capped at `needs-review`.       |
-| Labels or versions partial or unavailable                    | Sent without them. `meta` states it, and the UI discloses it.                                                  |
-| AC unavailable or not found                                  | Only summary and status are sent for that issue. Relation candidates for that issue are marked "summary only". |
-| `jiraHasMore` or `jiraDescriptionsPartial`                   | Disclosed as "Other issues in the release may also reference this page".                                       |
-| No prose and no properties left after sanitising             | No model call. `not-evaluated: no-analyzable-content`.                                                         |
+| Condition                                                      | Behaviour                                                                                                      |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Page `unavailable`, `denied` or `failed`, or `not-collected`   | Not sent. `not-evaluated` with the collector reason.                                                           |
+| `structuredMetadata.truncated`                                 | Sent, with `inputTruncated: true` disclosed. Every candidate from that page is capped at `needs-review`.       |
+| Labels or versions partial or unavailable                      | Sent without them. `meta` states it, and the UI discloses it.                                                  |
+| AC unavailable or not found                                    | Only summary and status are sent for that issue. Relation candidates for that issue are marked "summary only". |
+| `jiraHasMore` or `jiraDescriptionsPartial`                     | Disclosed as "Other issues in the release may also reference this page".                                       |
+| No heading, property, status or prose left (title/labels only) | No model call. `not-evaluated: no-analyzable-content`.                                                         |
 
 ## 4. Model integration options (none selected yet)
 
@@ -334,6 +334,20 @@ Then clean up.
 4. **D8**, then **Increment 2:** `npm install @forge/llm@1.1.1` (and possibly `@forge/api ^8.6.0`), the `manifest.yml` `llm` module change, a development deploy that **will** be a major version (6.0.0), `--approve MAJOR_VERSION_RULE` if the CLI asks, and `forge install --upgrade` with admin approval of the Forge LLMs disclosure.
 5. Live verification on temporary data, then the documentation commit.
 6. Optional, later: KVS persistence of review actions (D5) and any production rollout.
+
+## 11a. Increment 1 as implemented (2026-12-12)
+
+Design refinements made during implementation, consistent with D2–D7:
+
+- **Flat-text `partial` no longer counts as truncation.** The plan treated `content` `partial` as truncation, but the flat-text extractor reports `partial` for any page with a macro (Page Properties included), and that text is never sent. Truncation now follows only what is sent: `structuredMetadata.truncated` plus the per-segment, prose, issue and total budgets.
+- **Title or labels alone are not analyzable.** A page needs at least one heading, Page Properties row, status macro or prose line; otherwise `not-evaluated: no-analyzable-content` and no model call.
+- **All URLs are redacted**, not only those with credentials or query strings (§3.3 updated).
+- **Paragraph locations are "Paragraph line n".** Collected prose lines carry no heading association, so they can't be tagged with their nearest heading.
+- **Fail closed before any read:** with the `notConfigured` model the resolver returns `not-configured` without touching Jira or Confluence. The frontend checks status only when the user opens the disclosure, and stops the queue on a `not-configured` result.
+- **Issue facts come from the same Jira search** that finds release references (`releaseReferences(..., { claimIssueFacts: true })`), so no extra Jira requests are made. AC is derived with the new opt-in `extractJiraText` options (`mentions: 'placeholder'`, `codeBlocks: 'omit'`); defaults are unchanged.
+- **Not done in Increment 1:** the optional `ConfidenceHeader` "unscored candidates" line (the section itself states "not scored").
+
+Files: see the commit `feat(decision,claims): add opt-in semantic claim foundation`. The new modules are `src/shared/types/semanticClaims.ts`, `src/shared/semantic/{redaction,claimInput,claimSchema,claimReview}.ts`, `src/backend/ai/{claimModel,claimPrompt}.ts`, `src/backend/collectors/jira.claimFacts.ts`, `src/backend/resolvers/semanticClaims.resolver.ts`, `src/frontend/hooks/useSemanticClaims.ts` and `src/frontend/components/SemanticClaimCandidates.tsx`, with tests under `tests/semantic/`, `tests/resolvers/`, `tests/risk/` and `tests/frontend/`.
 
 ## 12. Open decisions for you
 

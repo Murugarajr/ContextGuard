@@ -15,6 +15,7 @@ import { useReleaseConfluence } from './hooks/useReleaseConfluence';
 import { useReleaseDependencies } from './hooks/useReleaseDependencies';
 import { ContextMap } from './components/ContextMap';
 import { DecisionDriftPanel } from './components/DecisionDriftPanel';
+import { SemanticClaimCandidates } from './components/SemanticClaimCandidates';
 import { assembleReleaseContext } from '../shared/context/releaseContext';
 import { evaluateReleaseRisk } from '../shared/risk/engine';
 import { DEPENDENCY_READINESS_RULE_ID } from '../shared/risk/dependencyReadiness';
@@ -427,6 +428,15 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
               report={riskReport}
               context={releaseContext!}
               openEvidence={openIssue}
+            />
+          )}
+          {riskReport && (
+            <SemanticClaimCandidates
+              release={release}
+              resetKey={visibleData.coverage.firstCollectedAt}
+              confluence={confluence.result}
+              driftEvaluations={riskReport.driftEvaluations ?? []}
+              openLink={openIssue}
             />
           )}
           <ContextMap context={releaseContext!} openLink={openIssue} />

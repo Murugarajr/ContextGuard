@@ -31,11 +31,23 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
     ? (value as Record<string, unknown>)
     : undefined;
 
+/**
+ * Opt-in extraction variants. The defaults preserve the original behaviour used by every
+ * deterministic rule; only semantic claim extraction asks for the stricter variants.
+ */
+export type JiraTextOptions = {
+  /** `placeholder` writes `[person]` instead of a mention's display name. Default `text`. */
+  mentions?: 'text' | 'placeholder';
+  /** `omit` skips code block content entirely. Default `include`. */
+  codeBlocks?: 'include' | 'omit';
+};
+
 /** Display plain text only. Never render Jira's HTML, fetch embedded media or execute marks. */
 export function extractJiraText(
   value: unknown,
   present = true,
   characterBudget: number = TEXT_LIMITS.characters,
+  options: JiraTextOptions = {},
 ): DescriptionText {
   if (!present) return { state: 'unavailable', reason: 'missing' };
   if (value === null) return { state: 'available', text: '', reasons: [] };
@@ -75,9 +87,17 @@ export function extractJiraText(
       return;
     }
     if (node.type === 'mention') {
+      if (options.mentions === 'placeholder') {
+        append('[person]');
+        return;
+      }
       const attrs = record(node.attrs);
       if (typeof attrs?.text === 'string') append(attrs.text);
       else reasons.add('unsupported-node');
+      return;
+    }
+    if (node.type === 'codeBlock' && options.codeBlocks === 'omit') {
+      append('\n');
       return;
     }
     if (!containerTypes.has(node.type)) {
@@ -122,6 +142,7 @@ export function extractJiraText(
 export function extractAcceptanceCriteria(
   value: unknown,
   description: DescriptionText,
+  options: JiraTextOptions = {},
 ): AcceptanceCriteria {
   if (description.state === 'unavailable')
     return {
@@ -162,7 +183,12 @@ export function extractAcceptanceCriteria(
         break;
       section.push(content[j]);
     }
-    const result = extractJiraText({ type: 'doc', version: 1, content: section });
+    const result = extractJiraText(
+      { type: 'doc', version: 1, content: section },
+      true,
+      TEXT_LIMITS.characters,
+      options,
+    );
     if (result.state !== 'available')
       return { state: 'unavailable', reason: 'partial-description' };
     return { state: 'available', text: result.text, basis: 'explicit-description-heading' };

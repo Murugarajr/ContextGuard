@@ -1,0 +1,315 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { invoke } from '@forge/bridge';
+import { SemanticClaimCandidates } from '../../src/frontend/components/SemanticClaimCandidates';
+import { buildClaimInput } from '../../src/shared/semantic/claimInput';
+import { validateClaimOutput } from '../../src/shared/semantic/claimSchema';
+import { tierClaim } from '../../src/shared/semantic/claimReview';
+import type { ReleaseConfluenceResult } from '../../src/shared/types/confluence';
+import type { DriftEvaluation } from '../../src/shared/types/drift';
+import type { ClaimExtractionInput, PageClaimResult } from '../../src/shared/types/semanticClaims';
+import {
+  adrDocument,
+  claimSource,
+  collectedAt,
+  pageDataFor,
+  validReply,
+} from '../fixtures/semanticClaims';
+
+vi.mock('@forge/bridge', () => ({ invoke: vi.fn() }));
+const mockedInvoke = vi.mocked(invoke);
+const release = { kind: 'version' as const, id: '42' };
+
+beforeEach(() => mockedInvoke.mockReset());
+afterEach(cleanup);
+
+const lists = {
+  labels: { state: 'not-requested' as const },
+  versions: { state: 'not-requested' as const },
+};
+const collected = (pageId: string, title: string, version = 3) => ({
+  state: 'collected' as const,
+  pageId,
+  url: `/wiki/pages/viewpage.action?pageId=${pageId}`,
+  referencedBy: [{ issueId: '111', issueKey: 'PAY-11', issueUrl: '/browse/PAY-11', collectedAt }],
+  collectedAt,
+  data: pageDataFor(adrDocument, version, title),
+  ...lists,
+});
+function confluenceResult(
+  pages = [collected('123', 'ADR-7 Refund settlement')],
+): ReleaseConfluenceResult {
+  return {
+    state: 'completed',
+    collectedAt,
+    totalReferences: pages.length + 1,
+    fetchedCount: pages.length,
+    cappedCount: 1,
+    jiraHasMore: false,
+    jiraDescriptionsPartial: false,
+    pageStates: [
+      ...pages,
+      {
+        state: 'not-collected',
+        pageId: '456',
+        url: '/wiki/pages/viewpage.action?pageId=456',
+        referencedBy: [],
+        reason: 'limit-reached',
+      },
+    ],
+  };
+}
+
+function input(): ClaimExtractionInput {
+  const built = buildClaimInput(claimSource());
+  if (built.state !== 'ready') throw new Error('fixture not ready');
+  return built.input;
+}
+function completed(claims?: unknown[]): PageClaimResult {
+  const sent = input();
+  const validated = validateClaimOutput(validReply(sent, claims), sent);
+  if (validated.state !== 'valid') throw new Error('fixture invalid');
+  return {
+    state: 'completed',
+    pageId: '123',
+    pageVersion: 3,
+    pageTitle: 'ADR-7 Refund settlement',
+    pageUrl: '/wiki/pages/viewpage.action?pageId=123',
+    analyzedAt: collectedAt,
+    promptVersion: 'claims-prompt.v1',
+    modelLabel: 'Fake test model',
+    input: sent.disclosure,
+    claims: validated.claims.map((claim) => tierClaim(claim, sent)),
+    rejectedClaims: { 'excerpt-not-verbatim': 2 },
+  };
+}
+const ok = (data: unknown) => ({ ok: true, data });
+const configuredStatus = ok({
+  state: 'configured',
+  modelLabel: 'Fake test model',
+  promptVersion: 'claims-prompt.v1',
+});
+
+function renderPanel(
+  props: { confluence?: ReleaseConfluenceResult; driftEvaluations?: DriftEvaluation[] } = {},
+) {
+  const openLink = vi.fn();
+  render(
+    <SemanticClaimCandidates
+      release={release}
+      resetKey="reset-1"
+      confluence={'confluence' in props ? props.confluence : confluenceResult()}
+      driftEvaluations={props.driftEvaluations ?? []}
+      openLink={openLink}
+    />,
+  );
+  return { panel: screen.getByRole('region', { name: 'Semantic claim candidates' }), openLink };
+}
+const callsTo = (name: string) => mockedInvoke.mock.calls.filter((call) => call[0] === name);
+
+describe('SemanticClaimCandidates', () => {
+  it('never calls the backend on mount and is disabled until Confluence is collected', () => {
+    const { panel } = renderPanel({ confluence: undefined });
+    expect(mockedInvoke).not.toHaveBeenCalled();
+    expect(within(panel).getByRole('button', { name: 'Analyze decision claims' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(within(panel).getByText(/Collect Confluence pages first/)).toBeTruthy();
+    expect(within(panel).getByRole('note').textContent).toMatch(
+      /AI model.*may be wrong.*do not change release confidence/,
+    );
+    expect(within(panel).getByText(/Model-generated · not scored/)).toBeTruthy();
+  });
+
+  it('discloses the exact scope and fails closed when no model is configured', async () => {
+    mockedInvoke.mockResolvedValueOnce(
+      ok({ state: 'not-configured', promptVersion: 'claims-prompt.v1' }),
+    );
+    const { panel } = renderPanel();
+    expect(mockedInvoke).not.toHaveBeenCalled();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Analyze decision claims' }));
+    const scope = await within(panel).findByRole('region', { name: 'Analysis scope' });
+    expect(
+      await within(scope).findByText(/no AI model has been approved and configured/),
+    ).toBeTruthy();
+    expect(within(scope).getByText('ADR-7 Refund settlement')).toBeTruthy();
+    expect(within(scope).getByText(/page 123 · version 3/)).toBeTruthy();
+    expect(within(scope).getByText(/With issues: PAY-11/)).toBeTruthy();
+    expect(within(scope).getByText(/Page 456: beyond the collection cap/)).toBeTruthy();
+    expect(within(scope).getByText(/Never sent: names or @mentions, emails/)).toBeTruthy();
+    expect(within(scope).getByRole('button', { name: 'Send 1 page for analysis' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(callsTo('getClaimAnalysisStatus')).toHaveLength(1);
+    expect(callsTo('analyzeDecisionClaims')).toHaveLength(0);
+  });
+
+  it('sends only identifiers after confirmation and renders unscored, labelled candidates', async () => {
+    mockedInvoke.mockResolvedValueOnce(configuredStatus).mockResolvedValueOnce(ok(completed()));
+    const { panel, openLink } = renderPanel();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Analyze decision claims' }));
+    await userEvent.click(
+      await within(panel).findByRole('button', { name: 'Send 1 page for analysis' }),
+    );
+    await waitFor(() => expect(callsTo('analyzeDecisionClaims')).toHaveLength(1));
+    expect(callsTo('analyzeDecisionClaims')[0]![1]).toEqual({
+      release: { kind: 'version', id: '42' },
+      pageId: '123',
+      expectedVersion: 3,
+    });
+    const card = await within(panel).findByRole('listitem', { name: /Claim candidate: Refunds/ });
+    expect(within(card).getByText(/AI candidate/)).toBeTruthy();
+    expect(within(card).getByText(/Needs review · unscored/)).toBeTruthy();
+    expect(within(card).getByText(/“Refunds settle within 5 business days”/)).toBeTruthy();
+    expect(within(card).getByText(/Possible conflict, needs review/)).toBeTruthy();
+    expect(within(card).getByText(/possible conflict with an issue/)).toBeTruthy();
+    expect(
+      within(panel).getByText(/2 claims discarded: 2 quote not found in the source/),
+    ).toBeTruthy();
+    expect(within(panel).getByText(/Redacted before sending: 1 link, 1 email/)).toBeTruthy();
+    await userEvent.click(within(card).getByRole('button', { name: 'PAY-11' }));
+    expect(openLink).toHaveBeenCalledWith('/browse/PAY-11', 'PAY-11');
+    await userEvent.click(within(panel).getByRole('button', { name: 'View page version 3' }));
+    expect(openLink).toHaveBeenLastCalledWith(
+      '/wiki/pages/viewpage.action?pageId=123',
+      'ADR-7 Refund settlement',
+    );
+  });
+
+  it('keeps review actions in this session only', async () => {
+    mockedInvoke.mockResolvedValueOnce(configuredStatus).mockResolvedValueOnce(ok(completed()));
+    const { panel } = renderPanel();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Analyze decision claims' }));
+    await userEvent.click(
+      await within(panel).findByRole('button', { name: 'Send 1 page for analysis' }),
+    );
+    const card = await within(panel).findByRole('listitem', { name: /Claim candidate: Refunds/ });
+    const before = mockedInvoke.mock.calls.length;
+    await userEvent.click(within(card).getByRole('button', { name: 'Mark reviewed' }));
+    expect(within(card).getByText(/Marked reviewed \(this session only\)/)).toBeTruthy();
+    await userEvent.click(within(card).getByRole('button', { name: 'Dismiss as incorrect' }));
+    expect(
+      within(panel).getByText(/Dismissed as incorrect: Refunds settle within 5 business days/),
+    ).toBeTruthy();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Undo' }));
+    expect(within(panel).getByRole('listitem', { name: /Claim candidate: Refunds/ })).toBeTruthy();
+    expect(mockedInvoke.mock.calls.length).toBe(before);
+  });
+
+  it('shows corroboration from a deterministic drift rule without scoring it', async () => {
+    const advisory = {
+      id: 'c1',
+      subject: 'Refund settlement',
+      predicate: 'is decided as',
+      object: 'batch settlement',
+      constraint: null,
+      kind: 'decision',
+      sourceLocation: 'h:2',
+      evidenceExcerpt: 'Decision',
+      confidence: 0.9,
+      relations: [],
+    };
+    mockedInvoke
+      .mockResolvedValueOnce(configuredStatus)
+      .mockResolvedValueOnce(ok(completed([advisory])));
+    const { panel } = renderPanel({
+      driftEvaluations: [
+        { ruleId: 'decision-superseded', targetId: '123', outcome: 'match', finding: {} as never },
+      ],
+    });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Analyze decision claims' }));
+    await userEvent.click(
+      await within(panel).findByRole('button', { name: 'Send 1 page for analysis' }),
+    );
+    const card = await within(panel).findByRole('listitem', {
+      name: /Claim candidate: Refund settlement/,
+    });
+    expect(within(card).getByText(/Corroborated · unscored/)).toBeTruthy();
+    expect(within(card).getByText(/a deterministic drift rule matched this page/)).toBeTruthy();
+  });
+
+  it.each([
+    [
+      {
+        state: 'rejected-output',
+        pageId: '123',
+        pageVersion: 3,
+        pageTitle: 'ADR-7',
+        pageUrl: '/wiki/x',
+        analyzedAt: collectedAt,
+        promptVersion: 'claims-prompt.v1',
+        modelLabel: 'Fake test model',
+        input: input().disclosure,
+        reason: 'not-json',
+      },
+      /All output was discarded because the response was not valid JSON/,
+    ],
+    [
+      { state: 'not-evaluated', pageId: '123', reason: 'model-timeout' },
+      /The model did not answer in time/,
+    ],
+    [
+      {
+        state: 'not-evaluated',
+        pageId: '123',
+        reason: 'page-unavailable',
+        detail: 'access-denied',
+      },
+      /read again as you; nothing was sent\. \(access-denied\)/,
+    ],
+    [
+      { state: 'stale-collection', pageId: '123', expectedVersion: 3, currentVersion: 4 },
+      /page changed since collection \(collected version 3,\s+now version 4\)/,
+    ],
+  ])('renders the %# outcome without candidates', async (result, message) => {
+    mockedInvoke.mockResolvedValueOnce(configuredStatus).mockResolvedValueOnce(ok(result));
+    const { panel } = renderPanel();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Analyze decision claims' }));
+    await userEvent.click(
+      await within(panel).findByRole('button', { name: 'Send 1 page for analysis' }),
+    );
+    expect(await within(panel).findByText(message)).toBeTruthy();
+    expect(within(panel).queryByRole('listitem', { name: /Claim candidate/ })).toBeNull();
+  });
+
+  it('analyzes pages one at a time and stops on cancel or when the backend reports not-configured', async () => {
+    let resolveFirst: (value: unknown) => void = () => undefined;
+    mockedInvoke
+      .mockResolvedValueOnce(configuredStatus)
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)));
+    const { panel } = renderPanel({
+      confluence: confluenceResult([collected('123', 'Page A'), collected('124', 'Page B', 5)]),
+    });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Analyze decision claims' }));
+    await userEvent.click(
+      await within(panel).findByRole('button', { name: 'Send 2 pages for analysis' }),
+    );
+    await userEvent.click(
+      await within(panel).findByRole('button', { name: 'Cancel remaining pages' }),
+    );
+    resolveFirst(ok({ state: 'not-evaluated', pageId: '123', reason: 'model-unavailable' }));
+    expect(await within(panel).findByText('Not analyzed: cancelled.')).toBeTruthy();
+    expect(callsTo('analyzeDecisionClaims')).toHaveLength(1);
+
+    cleanup();
+    mockedInvoke.mockReset();
+    mockedInvoke
+      .mockResolvedValueOnce(configuredStatus)
+      .mockResolvedValueOnce(ok({ state: 'not-configured' }));
+    const second = renderPanel({
+      confluence: confluenceResult([collected('123', 'Page A'), collected('124', 'Page B', 5)]),
+    }).panel;
+    await userEvent.click(within(second).getByRole('button', { name: 'Analyze decision claims' }));
+    await userEvent.click(
+      await within(second).findByRole('button', { name: 'Send 2 pages for analysis' }),
+    );
+    expect(
+      await within(second).findByText(/Not analyzed: semantic analysis is not configured\.$/),
+    ).toBeTruthy();
+    expect(callsTo('analyzeDecisionClaims')).toHaveLength(1);
+  });
+});

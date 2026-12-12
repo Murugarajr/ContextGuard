@@ -13,6 +13,8 @@ import { assertProjectAccess, trustedSiteOrigin } from '../permissions/accessCon
 import { AppError } from '../utils/errors';
 import { normalizeJiraIssue } from './jira.normalization';
 import { scopeDescriptionReferences } from '../../shared/context/descriptionReferences';
+import type { ClaimIssueFacts } from '../../shared/semantic/claimInput';
+import { claimIssueFacts } from './jira.claimFacts';
 
 /**
  * Safety budget for one visibility batch: at most this many ID-only requests. It bounds work and
@@ -190,11 +192,27 @@ export class JiraReleaseCollector {
     return { state: 'available' as const, reference, origin };
   }
 
-  /** Collect and deduplicate same-site Confluence page references across a release's Jira issues. */
-  async releaseReferences(projectId: string, selected: ReleaseSelection) {
+  /**
+   * Collect and deduplicate same-site Confluence page references across a release's Jira issues.
+   * With `claimIssueFacts`, also derive the claim-extraction issue fields (summary, status,
+   * mention-free acceptance criteria) from the same search results: no extra Jira requests.
+   */
+  async releaseReferences(
+    projectId: string,
+    selected: ReleaseSelection,
+    options: { claimIssueFacts?: boolean } = {},
+  ) {
     await assertProjectAccess(this.jira, projectId);
     const { clause } = await this.releaseScope(projectId, selected);
-    const collection = await this.snapshotIssues(projectId, clause, MAX_JIRA_PAGES_FOR_CONFLUENCE);
+    const facts = new Map<string, ClaimIssueFacts>();
+    const collection = await this.snapshotIssues(
+      projectId,
+      clause,
+      MAX_JIRA_PAGES_FOR_CONFLUENCE,
+      options.claimIssueFacts
+        ? (raw, normalized) => facts.set(normalized.id, claimIssueFacts(raw, normalized))
+        : undefined,
+    );
     let info: unknown;
     try {
       info = await this.jira.serverInfo();
@@ -265,6 +283,7 @@ export class JiraReleaseCollector {
       candidates: [...candidates.values()],
       jiraHasMore: collection.hasMore,
       jiraDescriptionsPartial,
+      ...(options.claimIssueFacts ? { claimIssueFacts: facts } : {}),
     };
   }
 
@@ -283,7 +302,12 @@ export class JiraReleaseCollector {
 
   /** Collects at most `maxPages` search pages (50 issues each), one Jira request per page.
    * Call only after snapshotScope, which supplies the server-built release clause. */
-  async snapshotIssues(projectId: string, clause: string, maxPages: number) {
+  async snapshotIssues(
+    projectId: string,
+    clause: string,
+    maxPages: number,
+    inspect?: (raw: JiraIssueData, normalized: ReleaseIssue) => void,
+  ) {
     const issues = new Map<string, ReleaseIssue>();
     let token: string | undefined;
     let pagesRetrieved = 0;
@@ -297,7 +321,11 @@ export class JiraReleaseCollector {
       const collectedAt = new Date().toISOString();
       if (pagesRetrieved === 0) firstCollectedAt = collectedAt;
       lastCollectedAt = collectedAt;
-      for (const issue of page.issues) issues.set(issue.id, normalizeJiraIssue(issue, collectedAt));
+      for (const issue of page.issues) {
+        const normalized = normalizeJiraIssue(issue, collectedAt);
+        issues.set(issue.id, normalized);
+        inspect?.(issue, normalized);
+      }
       token = nextCursor(page, token);
       pagesRetrieved++;
     } while (token !== undefined && pagesRetrieved < maxPages);

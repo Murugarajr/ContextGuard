@@ -1,8 +1,29 @@
 # ContextGuard implementation status
 
-Updated: 2026-12-08. Specifications: `docs/implementation_plan.md` and `docs/codex_implementation_prompt.md`.
+Updated: 2026-12-12. Specifications: `docs/implementation_plan.md` and `docs/codex_implementation_prompt.md`.
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
+
+## Phase 4 semantic claims Increment 1 — opt-in foundation, no model configured — 2026-12-12 (local; deployed baseline remains 5.8.0; not deployed by decision D7)
+
+Implemented locally the opt-in semantic claim-extraction pipeline from [docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md](docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md), behind a provider-neutral `ClaimModel` interface. The shipped model is `notConfiguredClaimModel`. There are no `manifest.yml`, scope, `package.json`/lockfile, snapshot-schema, storage or connector changes, and no network calls.
+
+- **Forge LLMs verified (D1a, docs commit `09e90a5`):** GA (29 July 2026), Claude-only models, developer-billed with no free allowance, `llm` module shape confirmed, `@forge/llm` 1.1.1, no extra scopes or egress, Runs on Atlassian preserved, a major version plus admin approval required, 100 requests/min and 500k tokens/min per installation, 25 s UI resolver runtime. Residency, retention and training terms are **not stated** (gap G1, decision D8).
+- **Backend:** `analyzeDecisionClaims` and `getClaimAnalysisStatus` resolvers (`src/backend/resolvers/semanticClaims.resolver.ts`).
+  - Project from the Forge context; the page must be a release reference within the 5-page cap; single-page re-read as the user; version pin (`stale-collection`).
+  - The allowlisted input builder with redaction and the 20,000-character budget (`src/shared/semantic/claimInput.ts`, `redaction.ts`).
+  - The versioned prompt (`src/backend/ai/claimPrompt.ts`), a 20 s model timeout, and closed-code logging only.
+  - Fails closed before any Jira or Confluence read when no model is configured.
+  - Issue facts come from the existing release-reference search via `claimIssueFacts`, with mention-free and code-free AC from opt-in `extractJiraText` options; defaults are unchanged.
+- **Validation and tiering:** strict `claims.v1` schema with whole-response and per-claim rejection, plus verbatim-excerpt checks for claims and issue relations (`src/shared/semantic/claimSchema.ts`). Code-assigned tiers: `needs-review` for low confidence, truncated input, prose-only sources or conflicts; `advisory`; `corroborated` by another Page Properties row or status macro, or by a deterministic drift match (`claimReview.ts`). Every candidate has `scoreImpact: 0` and none enters `evaluateReleaseRisk`.
+- **UI:** a `SemanticClaimCandidates` section below `DecisionDriftPanel`.
+  - No calls on mount. The status check happens only when the disclosure opens.
+  - Before sending, the disclosure lists the pages, versions, issues, the fields sent and the excluded pages.
+  - When no model is configured it states "no AI model has been approved and configured … Nothing will be sent" and disables sending.
+  - Pages are analyzed sequentially per page, with cancel.
+  - Candidates carry AI badges, tiers, verbatim excerpts, issue-relation conflict flags, input truncation, redaction and discard counts, and session-only Mark reviewed / Dismiss actions.
+- **Validation:** `npm run lint`, `format:check`, `test` (58 files / 834 tests, up from 48 / 721 at 5.4.0) and `build` pass, and so does `npm run check`. New tests: `tests/semantic/*`, `tests/resolvers/semanticClaims.resolver.test.ts`, `tests/risk/semanticNoScore.test.ts`, `tests/frontend/SemanticClaimCandidates.test.tsx`.
+- **Not done / next:** Increment 2 (D8 data-handling decision, `@forge/llm`, `llm` manifest module, major-version deploy 6.0.0, admin consent, live verification) needs separate approval. The optional `ConfidenceHeader` line was not added.
 
 ## Test infrastructure — jsdom timeout resilience — 2026-12-08 (local; deployed baseline remains 5.8.0; test-only, nothing to deploy)
 
@@ -1261,7 +1282,8 @@ The existing `jira.collector.ts` is a working release collector. The 2026-11-07 
 
 - [x] Implement deterministic Phase 4 read-only decision-drift foundations (`src/shared/drift/pageCues.ts`, `decisionDrift.ts`, `snapshotDrift.ts`, `DecisionDriftPanel.tsx`, and `SnapshotComparison.tsx` commitment drift callout; `decision-superseded` `−15`, `decision-changed-after-work` `−10` suppressing overlapping `stale-requirement` `−5`, `done-work-unready-dependency` `0`, fail-closed `not-evaluated` handling) without new scopes or external LLMs; deployed as `5.2.0` (`6a23162`) and live-verified on `contextguard-dev.atlassian.net`.
 - [x] Implement deterministic Phase 4 Increment 2 precision improvements (`src/shared/context/adfMetadata.ts`, structured Page Properties / status macro / heading / label / version-history provenance, false-positive controls, fail-closed unavailable/partial version-history handling, enriched explanations, and `DecisionDriftPanel` provenance disclosures) without new scopes, Confluence crawling, or external LLMs; deployed as `5.4.0` (`3c657c6`) and live-verified on `contextguard-dev.atlassian.net`, including the v3 post-work version-history sequence.
-- [ ] Extract LLM claims through a strict validated schema and preserve source metadata.
+- [x] Build the opt-in semantic claim foundation locally (Increment 1, 2026-12-12): allowlisted and redacted input, strict `claims.v1` schema with verbatim-evidence checks, code-assigned unscored tiers, and `SemanticClaimCandidates` UI behind a `notConfigured` model. Not deployed (D7).
+- [ ] Extract LLM claims through a strict validated schema and preserve source metadata. Schema and validation are implemented locally; a model is not yet approved or configured (Increment 2, D1/D8).
 - [ ] Compare versions for added, removed, changed, and contradictory claims.
 - [ ] Match implementation through deterministic links, semantic candidates, and LLM verification.
 - [ ] Filter low-confidence matches and display previous/current decisions with affected work and evidence.

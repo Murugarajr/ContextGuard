@@ -172,6 +172,16 @@
 
 **Consequences:** Tested locally via Vitest; requires explicit patch deployment approval to live-verify on `contextguard-dev.atlassian.net`.
 
+## 2026-12-12 — Phase 4 semantic claims Increment 1: opt-in foundation behind a not-configured model
+
+**Context:** With deterministic decision drift complete and live-verified through `5.8.0`, the next step is opt-in LLM semantic claim extraction that complements (never replaces) the rules. Forge LLMs was verified against official Atlassian sources (GA on 29 July 2026; no egress; Runs on Atlassian preserved; adding the `llm` module forces a major version and admin approval; residency, retention and training terms not stated; UI resolver runtime 25 s). See `docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md` §4.1.
+
+**Decision:** Build the whole pipeline locally behind a provider-neutral `ClaimModel` interface and ship only `notConfiguredClaimModel` (no `manifest.yml`, scope, dependency or connector change; no deploy). The browser sends only `{ release, pageId, expectedVersion }`. The backend resolves the project from the Forge context, requires the page to be a release reference within the 5-page cap, re-reads that single page as the user with the existing fixed routes, and refuses version drift (`stale-collection`). It sends only an allowlist of sanitised segments: structured metadata, labels, headings, unquoted prose lines, and each referencing issue's summary, status and mention-free acceptance criteria. Emails, account IDs, URLs and tokens are redacted; there is a 20,000-character cap with a fixed trim order. The resolver validates output against a strict schema, drops any claim whose quoted evidence is not verbatim in the cited segment, and tiers candidates in ContextGuard code (`needs-review` / `advisory` / `corroborated`, all unscored). Results are returned and never stored; review marks are session-only. AC redaction uses new opt-in `extractJiraText` options so deterministic rules keep their defaults (D2–D7).
+
+**Reason:** Lets the UX, contracts, data minimisation and validation be reviewed and tested before any customer content reaches a model, and keeps provider choice and consent (D1, D8, Increment 2) separate and explicit.
+
+**Consequences:** `npm run check` passes (58 test files, 834 tests). With no model configured, the new section explains that analysis is unavailable and sends nothing; the resolver reads no Jira or Confluence data in that state. Increment 2 (`@forge/llm`, `llm` module, major-version deploy, admin consent, live verification) requires separate approval and a D8 decision on unstated residency and retention terms.
+
 ## 2026-12-08 — Phase 4 Increment 2: deterministic decision-drift precision and version-history awareness
 
 **Context:** Live `5.2.0` verification proved Increment 1 worked cleanly over basic titles, labels, and fallback text lines, but Confluence pages can also express status and document type through ADF status macros, Page Properties (`details`) macros, metadata tables, explicit ADF headings, and `/versions` history metadata, while generic prose or quoted/historical mentions require stronger false-positive guards.

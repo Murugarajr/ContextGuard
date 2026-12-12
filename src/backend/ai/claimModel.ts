@@ -1,0 +1,38 @@
+/**
+ * Provider-neutral model boundary for semantic claim extraction. Increment 1 ships only the
+ * `notConfiguredClaimModel`; a provider adapter (e.g. Forge LLMs) is added in Increment 2 after
+ * separate approval of the manifest change, dependency, deploy and admin consent.
+ */
+export type ClaimModelRequest = {
+  system: string;
+  user: string;
+  maxOutputTokens: number;
+  timeoutMs: number;
+};
+
+export type ClaimModelResponse =
+  | {
+      state: 'completed';
+      text: string;
+      /** `stop` for a normal end; anything else (e.g. a length cut) makes the output incomplete. */
+      finish: 'stop' | 'length' | 'other';
+    }
+  | {
+      state: 'unavailable';
+      reason: 'not-configured' | 'model-unavailable' | 'model-timeout' | 'model-rate-limited';
+    };
+
+export interface ClaimModel {
+  /** False means no model is approved and configured: callers must not read or send any content. */
+  readonly configured: boolean;
+  /** Short, non-sensitive display name, e.g. "Atlassian-hosted Claude (Forge LLMs)". */
+  readonly label: string;
+  complete(request: ClaimModelRequest): Promise<ClaimModelResponse>;
+}
+
+/** The shipped default: fails closed and never sends anything anywhere. */
+export const notConfiguredClaimModel: ClaimModel = {
+  configured: false,
+  label: 'Not configured',
+  complete: async () => ({ state: 'unavailable', reason: 'not-configured' }),
+};
