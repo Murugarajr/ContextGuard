@@ -4,6 +4,80 @@ Updated: 2026-12-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Phase 4 semantic claims: clear stale results on evidence change — prepared locally, not deployed — 2026-12-12
+
+Fixes the limitation recorded in the `6.1.0` re-verification: semantic results from an earlier run stayed visible after a Confluence refresh until the next run, so model output could look as if it described the current page version. This is a frontend-only change, so it needs no new scopes. `manifest.yml`, scopes, dependencies, the development-only guard (D8), deployment configuration and the synthetic-data restriction are unchanged. Nothing was deployed or pushed, and no model calls were made.
+
+**Behaviour: results are cleared outright, with a one-line notice.**
+
+- `claimEvidenceKey()` (`src/frontend/hooks/useSemanticClaims.ts`) fingerprints the collected Confluence evidence:
+  - the collection state and time;
+  - each referenced page with its state, and its version when collected.
+    The fingerprint ignores page order.
+- `useSemanticClaims` now scopes its state by release, the Jira collection time (the existing `resetKey`) and this key. When any of them changes, it clears:
+  - candidates;
+  - per-page progress;
+  - the model-availability check;
+  - the session-only "Mark reviewed" / "Dismiss as incorrect" marks.
+- What triggers a clear:
+  - a release change;
+  - the start of a Confluence refresh or re-collection: the hook holds no result while collecting, so results disappear at once rather than when the new result arrives;
+  - a completed re-collection;
+  - a change to the referenced page set;
+  - a collected page's version or state changing, for example to `not-current` after trashing;
+  - a Jira re-collection;
+  - a reload or remount: state is in memory only.
+- If results were cleared within the same release, the panel shows: "Earlier results were cleared because the collected page or issue evidence changed. Run the analysis again to update." There is no notice after a release change. The notice goes away on the next confirmed run.
+- **Why clear rather than mark as stale:** a stale label still leaves model output next to evidence it no longer describes. Clearing is simpler to reason about and costs little: the results were never saved, and re-running is one confirmed click. Review marks are tied to candidates, so they reset with them.
+- **In-flight runs:** a response in flight when the evidence changes is discarded, and no further page is sent. The generation counter is now bumped in a layout effect, which runs at commit, before any pending response can be processed. "Cancel remaining pages" disappears with the cleared run.
+- **Also fixed:** the reset is now committed to state. Previously it was only derived during render, so switching release A → B → A brought back A's earlier results.
+- **Unchanged:**
+  - nothing is analyzed on load, refresh or invalidation;
+  - there is still no model call without the explicit disclosure and the "Send N pages" confirmation;
+  - nothing is stored in Forge KVS;
+  - review marks stay session-only;
+  - deterministic drift, scoring, suppression, dependency readiness and snapshots are untouched;
+  - the backend still rejects an `expectedVersion` mismatch.
+
+**Files:**
+
+- `src/frontend/hooks/useSemanticClaims.ts`
+- `src/frontend/components/SemanticClaimCandidates.tsx`
+- `tests/frontend/SemanticClaimCandidates.test.tsx`
+- `IMPLEMENTATION_STATUS.md`
+- `App.tsx` needs no change: the panel already receives the release, the Jira reset key and the Confluence result.
+
+**Tests:** 8 new tests, 60 files / 891 tests. They cover:
+
+- the evidence key: stable for the same evidence and for page order, but changing with collection time, page version, page set, page state or failed attempt time;
+- the same evidence passed again keeps the results;
+- a release change clears results and review marks with no notice, and returning to the first release does not restore them;
+- a Confluence refresh clears results when it starts and they stay cleared when it completes, with the notice shown and the review marks gone;
+- a page version change and a page set change each clear results;
+- a Jira re-collection clears results;
+- a response in flight during an evidence change is discarded, and the second page is never sent;
+- a reload starts empty with no call; after a clear, a normal confirmed run works again with fresh review marks;
+- no test makes a backend call as a result of invalidation alone.
+
+`npm run lint`, `format:check`, `test`, `build` and `check` pass.
+
+**Live verification plan (after an approved development deploy; expected a minor version within 6, with no consent prompt):**
+
+1. Use fresh temporary synthetic `PAY`/`SD` data: one Fix Version and two issues referencing two pages.
+2. Collect Confluence, then analyze both pages (2 model calls). Mark one candidate reviewed.
+3. Click "Refresh referenced Confluence pages":
+   - results and review marks disappear as the refresh starts;
+   - the notice appears;
+   - no `analyzeDecisionClaims` call is made and no `semantic_claims` log line is written.
+4. Analyze again (2 calls).
+5. Edit one page (new version), then refresh: the results clear. The disclosure lists the new version, and the analysis sends that version.
+6. Analyze again. Trash one page and refresh: the results clear, and the page is listed as excluded (`not-current`).
+7. Start a two-page run and click refresh while the first page is in flight:
+   - the first result is not shown;
+   - only one `semantic_claims` log line is written for the run.
+8. Switch release and switch back: no results return. Reload the app: nothing shows and no call is made.
+9. Clean up all temporary data. Confirm `Atlas Payments v4.2` is still `65 / 100`.
+
 ## Phase 4 semantic claims `6.1.0` fix increment — deployed to development and re-verified — 2026-12-12
 
 Fixes the four defects found in the `6.0.0` live verification (later sections). Committed as `a436d0f`, deployed to `development` as **6.1.0** and re-verified on fresh synthetic data (next section). `manifest.yml`, scopes, dependencies, the development-only guard (D8) and the synthetic-data restriction are unchanged, so Forge should number the next deploy as a minor version (expected `6.1.0`). Decisions: D10 and D11 in `DECISIONS.md`.
@@ -192,7 +266,7 @@ Fixes the four defects found in the `6.0.0` live verification (later sections). 
 
 **Limitations (unchanged or new, not defects):**
 
-- **Old results stay visible:** semantic results from a previous run stay on screen after a Confluence refresh until the next run (as in 6.0.0).
+- **Old results stay visible:** semantic results from a previous run stay on screen after a Confluence refresh until the next run (as in 6.0.0). Fixed locally in the next increment (results now clear when the evidence changes), not yet deployed.
 - **Status rows extracted as claims:** the model sometimes extracts the `Status: Decided` Page Properties row as a claim, tiered `advisory` (`structured-source`). This is model quality, and the tier rules allow it.
 - **Unexplained token overhead:** output tokens exceed what the visible JSON would need. If future pages approach 4,000 tokens, the overhead (not the visible output) is the cost to investigate.
 - **Model timing:** model time scales with output tokens at roughly 250 tokens/s (`ADR-93`: 2,120 tokens in 8.3 s), consistent with the D10 estimate.

@@ -18,7 +18,12 @@ import {
   type PageClaimResult,
   type SemanticClaim,
 } from '../../shared/types/semanticClaims';
-import { useSemanticClaims, type ClaimReview, type PageRun } from '../hooks/useSemanticClaims';
+import {
+  claimEvidenceKey,
+  useSemanticClaims,
+  type ClaimReview,
+  type PageRun,
+} from '../hooks/useSemanticClaims';
 
 type Props = {
   release: ReleaseSelection;
@@ -129,7 +134,7 @@ export function SemanticClaimCandidates({
   driftEvaluations,
   openLink,
 }: Props) {
-  const claims = useSemanticClaims(release, resetKey);
+  const claims = useSemanticClaims(release, resetKey, claimEvidenceKey(confluence));
   const pageStates = confluence && 'pageStates' in confluence ? confluence.pageStates : [];
   const eligible = pageStates.filter(
     (page): page is Collected =>
@@ -181,6 +186,12 @@ export function SemanticClaimCandidates({
         <p className="muted">
           Collect Confluence pages first. Only pages already collected for this release can be
           analyzed.
+        </p>
+      )}
+      {claims.evidenceChanged && claims.order.length === 0 && (
+        <p className="muted" role="status">
+          Earlier results were cleared because the collected page or issue evidence changed. Run the
+          analysis again to update.
         </p>
       )}
       {collectedOnce && eligible.length === 0 && (

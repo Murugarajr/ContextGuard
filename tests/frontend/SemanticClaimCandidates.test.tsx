@@ -6,6 +6,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { invoke } from '@forge/bridge';
 import { SemanticClaimCandidates } from '../../src/frontend/components/SemanticClaimCandidates';
+import { claimEvidenceKey } from '../../src/frontend/hooks/useSemanticClaims';
 import { buildClaimInput } from '../../src/shared/semantic/claimInput';
 import { validateClaimOutput } from '../../src/shared/semantic/claimSchema';
 import { tierClaim } from '../../src/shared/semantic/claimReview';
@@ -42,10 +43,11 @@ const collected = (pageId: string, title: string, version = 3) => ({
 });
 function confluenceResult(
   pages = [collected('123', 'ADR-7 Refund settlement')],
+  at = collectedAt,
 ): ReleaseConfluenceResult {
   return {
     state: 'completed',
-    collectedAt,
+    collectedAt: at,
     totalReferences: pages.length + 1,
     fetchedCount: pages.length,
     cappedCount: 1,
@@ -395,6 +397,192 @@ describe('SemanticClaimCandidates', () => {
     expect(
       await within(second).findByText(/Not analyzed: semantic analysis is not configured\.$/),
     ).toBeTruthy();
+    expect(callsTo('analyzeDecisionClaims')).toHaveLength(1);
+  });
+});
+
+describe('semantic results invalidation on evidence change', () => {
+  const recollectedAt = '2026-12-12T11:30:00.000Z';
+  type Props = {
+    release?: { kind: 'version' | 'epic'; id: string };
+    resetKey?: string;
+    confluence?: ReleaseConfluenceResult;
+  };
+  function mount(initial: Props = {}) {
+    const element = (props: Props) => (
+      <SemanticClaimCandidates
+        release={props.release ?? release}
+        resetKey={props.resetKey ?? 'reset-1'}
+        confluence={'confluence' in props ? props.confluence : confluenceResult()}
+        driftEvaluations={[]}
+        openLink={vi.fn()}
+      />
+    );
+    const view = render(element(initial));
+    return {
+      panel: () => screen.getByRole('region', { name: 'Semantic claim candidates' }),
+      update: (props: Props) => view.rerender(element(props)),
+      unmount: view.unmount,
+    };
+  }
+  async function analyzeOnce(panel: HTMLElement) {
+    mockedInvoke.mockResolvedValueOnce(configuredStatus).mockResolvedValueOnce(ok(completed()));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Analyze decision claims' }));
+    await userEvent.click(
+      await within(panel).findByRole('button', { name: 'Send 1 page for analysis' }),
+    );
+    return within(panel).findByRole('listitem', { name: /Claim candidate: Refunds/ });
+  }
+  const candidates = (panel: HTMLElement) =>
+    within(panel).queryAllByRole('listitem', { name: /Claim candidate/ });
+  const clearedNotice =
+    /Earlier results were cleared because the collected page or issue evidence changed/;
+
+  it('derives a stable key from collection time, page set, page state and page version', () => {
+    expect(recollectedAt).not.toBe(collectedAt);
+    const base = claimEvidenceKey(confluenceResult());
+    expect(claimEvidenceKey(undefined)).toBe('none');
+    expect(claimEvidenceKey(confluenceResult())).toBe(base);
+    expect(claimEvidenceKey(confluenceResult(undefined, recollectedAt))).not.toBe(base);
+    expect(
+      claimEvidenceKey(confluenceResult([collected('123', 'ADR-7 Refund settlement', 4)])),
+    ).not.toBe(base);
+    expect(
+      claimEvidenceKey(
+        confluenceResult([collected('123', 'ADR-7 Refund settlement'), collected('124', 'ADR-8')]),
+      ),
+    ).not.toBe(base);
+    const unavailable = confluenceResult();
+    if (unavailable.state !== 'completed') throw new Error('fixture');
+    unavailable.pageStates[0] = {
+      state: 'unavailable',
+      pageId: '123',
+      url: '/wiki/pages/viewpage.action?pageId=123',
+      referencedBy: [],
+      reason: 'not-current',
+      attemptedAt: recollectedAt,
+    };
+    expect(claimEvidenceKey(unavailable)).not.toBe(base);
+    // Page order alone is not an evidence change.
+    const two = [collected('123', 'A'), collected('124', 'B')];
+    expect(claimEvidenceKey(confluenceResult(two))).toBe(
+      claimEvidenceKey(confluenceResult([...two].reverse())),
+    );
+    expect(claimEvidenceKey({ state: 'site-unavailable', attemptedAt: collectedAt })).not.toBe(
+      claimEvidenceKey({ state: 'site-unavailable', attemptedAt: recollectedAt }),
+    );
+  });
+
+  it('keeps results when the same evidence is passed again', async () => {
+    const view = mount();
+    await analyzeOnce(view.panel());
+    view.update({ confluence: confluenceResult() });
+    expect(candidates(view.panel())).toHaveLength(1);
+    expect(within(view.panel()).queryByText(clearedNotice)).toBeNull();
+  });
+
+  it('clears results and review marks on release change, without a notice or a call', async () => {
+    const view = mount();
+    const card = await analyzeOnce(view.panel());
+    await userEvent.click(within(card).getByRole('button', { name: 'Mark reviewed' }));
+    const calls = mockedInvoke.mock.calls.length;
+    view.update({ release: { kind: 'version', id: '43' } });
+    expect(candidates(view.panel())).toHaveLength(0);
+    expect(within(view.panel()).queryByText(/Marked reviewed/)).toBeNull();
+    expect(within(view.panel()).queryByText(clearedNotice)).toBeNull();
+    view.update({});
+    expect(candidates(view.panel())).toHaveLength(0);
+    expect(mockedInvoke.mock.calls.length).toBe(calls);
+  });
+
+  it('clears results as soon as a Confluence refresh starts and keeps them cleared after it', async () => {
+    const view = mount();
+    const card = await analyzeOnce(view.panel());
+    await userEvent.click(within(card).getByRole('button', { name: 'Dismiss as incorrect' }));
+    const calls = mockedInvoke.mock.calls.length;
+    view.update({ confluence: undefined });
+    expect(candidates(view.panel())).toHaveLength(0);
+    expect(within(view.panel()).queryByText(/Dismissed as incorrect/)).toBeNull();
+    expect(within(view.panel()).getByText(clearedNotice)).toBeTruthy();
+    view.update({ confluence: confluenceResult(undefined, recollectedAt) });
+    expect(candidates(view.panel())).toHaveLength(0);
+    expect(within(view.panel()).getByText(clearedNotice)).toBeTruthy();
+    expect(
+      within(view.panel()).getByRole('button', { name: 'Analyze decision claims' }),
+    ).toHaveProperty('disabled', false);
+    expect(mockedInvoke.mock.calls.length).toBe(calls);
+  });
+
+  it('clears results when a collected page version or the page set changes', async () => {
+    const view = mount();
+    await analyzeOnce(view.panel());
+    view.update({ confluence: confluenceResult([collected('123', 'ADR-7 Refund settlement', 4)]) });
+    expect(candidates(view.panel())).toHaveLength(0);
+    expect(within(view.panel()).getByText(clearedNotice)).toBeTruthy();
+
+    cleanup();
+    mockedInvoke.mockReset();
+    const second = mount();
+    await analyzeOnce(second.panel());
+    second.update({
+      confluence: confluenceResult([
+        collected('123', 'ADR-7 Refund settlement'),
+        collected('124', 'ADR-8 Retries'),
+      ]),
+    });
+    expect(candidates(second.panel())).toHaveLength(0);
+    expect(callsTo('analyzeDecisionClaims')).toHaveLength(1);
+  });
+
+  it('clears results when the Jira evidence is re-collected', async () => {
+    const view = mount();
+    await analyzeOnce(view.panel());
+    view.update({ resetKey: 'reset-2' });
+    expect(candidates(view.panel())).toHaveLength(0);
+    expect(within(view.panel()).getByText(clearedNotice)).toBeTruthy();
+  });
+
+  it('discards an in-flight response and sends no further page after the evidence changes', async () => {
+    let resolveFirst: (value: unknown) => void = () => undefined;
+    mockedInvoke
+      .mockResolvedValueOnce(configuredStatus)
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)));
+    const pages = [collected('123', 'Page A'), collected('124', 'Page B', 5)];
+    const view = mount({ confluence: confluenceResult(pages) });
+    await userEvent.click(
+      within(view.panel()).getByRole('button', { name: 'Analyze decision claims' }),
+    );
+    await userEvent.click(
+      await within(view.panel()).findByRole('button', { name: 'Send 2 pages for analysis' }),
+    );
+    await waitFor(() => expect(callsTo('analyzeDecisionClaims')).toHaveLength(1));
+    view.update({ confluence: confluenceResult(pages, recollectedAt) });
+    resolveFirst(ok(completed()));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(callsTo('analyzeDecisionClaims')).toHaveLength(1);
+    expect(candidates(view.panel())).toHaveLength(0);
+    expect(
+      within(view.panel()).queryByRole('button', { name: 'Cancel remaining pages' }),
+    ).toBeNull();
+    expect(within(view.panel()).getByText(clearedNotice)).toBeTruthy();
+  });
+
+  it('starts empty after a reload and analyzes normally again after invalidation', async () => {
+    const view = mount();
+    const card = await analyzeOnce(view.panel());
+    await userEvent.click(within(card).getByRole('button', { name: 'Mark reviewed' }));
+    view.unmount();
+    mockedInvoke.mockReset();
+    const reloaded = mount();
+    expect(candidates(reloaded.panel())).toHaveLength(0);
+    expect(within(reloaded.panel()).queryByText(clearedNotice)).toBeNull();
+    expect(mockedInvoke).not.toHaveBeenCalled();
+
+    reloaded.update({ confluence: confluenceResult(undefined, recollectedAt) });
+    const again = await analyzeOnce(reloaded.panel());
+    expect(within(again).queryByText(/Marked reviewed/)).toBeNull();
+    expect(within(reloaded.panel()).queryByText(clearedNotice)).toBeNull();
+    expect(callsTo('getClaimAnalysisStatus')).toHaveLength(1);
     expect(callsTo('analyzeDecisionClaims')).toHaveLength(1);
   });
 });
