@@ -11,6 +11,7 @@ import { ReleaseSnapshotService } from './backend/storage/snapshotService';
 import { kvsSnapshotStore } from './backend/storage/kvsSnapshotStore';
 import { createSemanticClaimHandlers } from './backend/resolvers/semanticClaims.resolver';
 import { createForgeLlmClaimModel } from './backend/ai/forgeLlmClaimModel';
+import { createConnectionStub } from './backend/rovo/connectionStub';
 
 const resolver = new Resolver();
 const collector = new JiraReleaseCollector(jiraReader);
@@ -39,3 +40,5 @@ resolver.define('compareSnapshot', snapshots.compareSnapshot);
 resolver.define('compareSnapshots', snapshots.compareSnapshots);
 resolver.define('deleteSnapshot', snapshots.deleteSnapshot);
 export const handler = resolver.getDefinitions();
+// Rovo agent, Day 1 stub: fixed text plus one harmless read as the invoking user.
+export const rovoConnectionCheck = createConnectionStub();

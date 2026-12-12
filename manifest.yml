@@ -9,6 +9,28 @@ modules:
   function:
     - key: resolver
       handler: index.handler
+    - key: rovo-connection-check
+      handler: index.rovoConnectionCheck
+  rovo:agent:
+    - key: contextguard-agent
+      name: ContextGuard
+      description: Checks that ContextGuard is connected. Release readiness is not available yet.
+      prompt: |
+        You are ContextGuard. This is a connection test build.
+        For every user message, call the check-connection action first.
+        Reply with the action's "message" value exactly as returned and add nothing else.
+        If the action fails or returns nothing, reply only: "The ContextGuard connection check did not complete."
+        Never assess a release, give a score, or state any fact about Jira or Confluence.
+      conversationStarters:
+        - Check the ContextGuard connection
+      actions:
+        - check-connection
+  action:
+    - key: check-connection
+      name: Check connection
+      function: rovo-connection-check
+      actionVerb: GET
+      description: Checks that ContextGuard is connected. Call it for every user message in this test build.
   llm:
     - key: contextguard-claims
       model:
