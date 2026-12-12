@@ -65,6 +65,36 @@ export function containsWhole(name: string, part: string): boolean {
   return false;
 }
 
+/**
+ * Rovo sometimes sends "Mobile Dev Version 1.0" as the release and no project. Finds the one
+ * visible project whose full name or key starts that text; the longest name wins. One search on
+ * the first word is enough, and an incomplete or tied result counts as not found.
+ */
+async function projectNamedIn(
+  jira: JiraReader,
+  release: string | undefined,
+): Promise<ResolvedProject | undefined> {
+  const text = normal(release ?? '');
+  const firstWord = text.split(' ')[0]!;
+  if (firstWord === text) return undefined;
+  const page = await jira.searchProjects(firstWord);
+  if (page.isLast !== true) return undefined;
+  const named = page.values
+    .map((item) => ({
+      item,
+      length: Math.max(
+        0,
+        ...[normal(item.name), normal(item.key)]
+          .filter((label) => label && text.startsWith(`${label} `))
+          .map((label) => label.length),
+      ),
+    }))
+    .filter(({ length }) => length > 0);
+  const longest = Math.max(0, ...named.map(({ length }) => length));
+  const match = single(named.filter(({ length }) => length === longest))?.item;
+  return match && { id: match.id, key: match.key, name: match.name };
+}
+
 const inaccessible = (error: unknown): boolean =>
   error instanceof AppError && (error.code === 'NOT_FOUND' || error.code === 'PERMISSION_DENIED');
 
@@ -76,6 +106,7 @@ async function resolveProject(
   jira: JiraReader,
   asked: string | undefined,
   contextProject: unknown,
+  release: string | undefined,
 ): Promise<ProjectResolution> {
   const unresolved = (
     reason: 'missing' | 'not-found' | 'ambiguous',
@@ -111,7 +142,10 @@ async function resolveProject(
     typeof contextProject === 'string' && /^[A-Za-z0-9_]{1,255}$/.test(contextProject)
       ? contextProject
       : undefined;
-  if (!pointer) return unresolved('missing');
+  if (!pointer) {
+    const project = await projectNamedIn(jira, release);
+    return project ? { project } : unresolved('missing');
+  }
   try {
     const project = await jira.project(pointer);
     return { project: { id: project.id, key: project.key, name: project.name ?? project.key } };
@@ -159,10 +193,15 @@ export async function resolveRelease(
   jira: JiraReader,
   request: ReleaseRequest,
 ): Promise<ReleaseResolution> {
-  const found = await resolveProject(jira, inputText(request.project), request.contextProject);
+  const asked = inputText(request.release);
+  const found = await resolveProject(
+    jira,
+    inputText(request.project),
+    request.contextProject,
+    asked,
+  );
   if ('unresolved' in found) return found.unresolved;
   const { project } = found;
-  const asked = inputText(request.release);
 
   const { versions, complete } = await activeVersions(jira, project.id);
   const resolved = (version: JiraVersion, assumed: boolean): ReleaseResolution => ({

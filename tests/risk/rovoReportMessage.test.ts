@@ -48,6 +48,7 @@ function write(
     assumed?: boolean;
     title?: string;
     report?: Partial<ReleaseRiskReport>;
+    aiPanelAvailable?: boolean;
   } = {},
 ) {
   return reportMessage({
@@ -62,6 +63,7 @@ function write(
     },
     sources: { ...baseContext.sources, ...overrides.sources },
     origin: 'origin' in overrides ? overrides.origin : origin,
+    aiPanelAvailable: overrides.aiPanelAvailable ?? true,
   });
 }
 
@@ -123,6 +125,15 @@ describe('reportMessage', () => {
       "**Not checked:** Confluence pages (took too long); cross-release dependencies (you don't have access); Bitbucket pull requests (not connected); 1 individual check without enough evidence.",
     );
     expect(message).not.toContain('PRIVATE');
+  });
+
+  it('points to AI claim candidates only where the panel offers them', () => {
+    expect(write()).toContain('Run them in the ContextGuard panel.');
+    const off = write({ aiPanelAvailable: false });
+    expect(off).not.toContain('AI claim candidates');
+    expect(off).toContain(
+      'Whether a decision page and an issue say different things was not checked.',
+    );
   });
 
   it('says when the release was assumed', () => {

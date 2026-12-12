@@ -72,11 +72,11 @@ function setup() {
   const confluence = new ConfluenceCollector(transport, () => 'connected');
   const teamworkGraph = new TeamworkGraphCollector(graph);
   const log = vi.fn<(line: string) => void>();
-  const isEnabled = vi.fn(() => true);
+  const aiPanelAvailable = vi.fn(() => true);
   const remainingMs = vi.fn<() => number | undefined>(() => 54_900);
   const run = createReleaseReport(
     { jira, collector, confluence, teamworkGraph },
-    { isEnabled, remainingMs, log },
+    { aiPanelAvailable, remainingMs, log },
   );
   const facts = () => JSON.parse(log.mock.calls.at(-1)![0]) as Record<string, unknown>;
   return {
@@ -87,7 +87,7 @@ function setup() {
     confluence,
     teamworkGraph,
     log,
-    isEnabled,
+    aiPanelAvailable,
     remainingMs,
     run,
     facts,
@@ -162,12 +162,13 @@ describe('Rovo release report', () => {
     expect(test.log.mock.calls[0]![0]).not.toMatch(/PAY|Payments|Refund|user-1|cloud-1|atlassian/);
   });
 
-  it('reads nothing when it is not enabled', async () => {
+  it('reports in every environment, and mentions the AI panel only where it is on', async () => {
     const test = setup();
-    test.isEnabled.mockReturnValue(false);
-    expect(await test.run(ask, context)).toMatchObject({ state: 'not-enabled' });
-    expect(test.jira.searchProjects).not.toHaveBeenCalled();
-    expect(test.jira.search).not.toHaveBeenCalled();
+    expect((await test.run(ask, context)).message).toContain('Run them in the ContextGuard panel.');
+    test.aiPanelAvailable.mockReturnValue(false);
+    const production = await test.run(ask, context);
+    expect(production.state).toBe('report');
+    expect(production.message).not.toContain('AI claim candidates');
   });
 
   it.each([

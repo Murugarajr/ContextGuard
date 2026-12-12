@@ -78,8 +78,8 @@ Start a new Rovo chat after any change in Jira, because Rovo may reuse its previ
 
 - [ ] **Confirm the rules** on the Devpost page, including repository access and your own eligibility.
 - [ ] **Production build and sharing link.** Nothing is deployed to production yet.
-- [ ] **Enable the Rovo agent in production (decision R4).** Today it would answer only "not enabled" there.
-- [ ] **Useful results on a judge's site.** Atlas Payments exists only on our sites. Check what ContextGuard shows on the sample projects, and write short setup steps for judges.
+- [x] **Allow the Rovo agent outside development (decision R4).** Done in code; not deployed or checked live.
+- [ ] **Useful results on a judge's site.** Atlas Payments exists only on our sites. On the sample projects ContextGuard works, but every risk it finds is "missing acceptance criteria" (Mobile Dev Version 1.0: 60 / 100). Judges need demo data to see blockers, dependencies and decision drift.
 - [ ] **AI panel (decision D8).** It is off in production. Either keep it out of the video, because judges could not reproduce it, or enable it after Atlassian answers the [data-handling questions](docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md), which have not been sent. Forge LLM usage is billed to the developer.
 
 **Assets**

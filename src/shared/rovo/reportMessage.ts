@@ -125,6 +125,8 @@ export function reportMessage(input: {
   report: ReleaseRiskReport;
   sources: ContextSources;
   origin: string | undefined;
+  /** AI claim candidates are off in some environments; never send the user to a disabled panel. */
+  aiPanelAvailable: boolean;
 }): string {
   const { project, release, report, sources, origin } = input;
   const projectLabel = `${plainText(project.name, 80)} (${plainText(project.key, 40)})`;
@@ -154,6 +156,8 @@ export function reportMessage(input: {
     ...(gaps.length > 0
       ? [`**Not checked:** ${gaps.join('; ')}. The score covers only what was checked.`]
       : []),
-    'AI claim candidates, such as conflicts between a decision and an issue, are not included here. Run them in the ContextGuard panel.',
+    input.aiPanelAvailable
+      ? 'AI claim candidates, such as conflicts between a decision and an issue, are not included here. Run them in the ContextGuard panel.'
+      : 'Whether a decision page and an issue say different things was not checked.',
   ].join('\n\n');
 }

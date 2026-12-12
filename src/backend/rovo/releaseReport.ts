@@ -25,13 +25,7 @@ const REPLY_RESERVE_MS = 10_000;
 const NEEDS_AUTHENTICATION = 'NEEDS_AUTHENTICATION_ERR';
 
 export type ReleaseReportState =
-  | 'report'
-  | 'needs-project'
-  | 'needs-release'
-  | 'no-issues'
-  | 'not-enabled'
-  | 'timed-out'
-  | 'failed';
+  'report' | 'needs-project' | 'needs-release' | 'no-issues' | 'timed-out' | 'failed';
 
 export type ReleaseReportResult = { state: ReleaseReportState; message: string };
 
@@ -40,7 +34,8 @@ export type ReleaseReportDependencies = {
   collector: JiraReleaseCollector;
   confluence: ConfluenceCollector;
   teamworkGraph: TeamworkGraphCollector;
-  isEnabled: () => boolean;
+  /** Whether the panel offers AI claim candidates in this environment (D8). */
+  aiPanelAvailable: () => boolean;
   remainingMs: () => number | undefined;
   log: (line: string) => void;
 };
@@ -136,7 +131,7 @@ export function createReleaseReport(
   overrides: Partial<ReleaseReportDependencies> = {},
 ) {
   const deps: ReleaseReportDependencies = {
-    isEnabled: () => isDevelopmentEnvironment(),
+    aiPanelAvailable: () => isDevelopmentEnvironment(),
     remainingMs: () => {
       try {
         return getAppContext().invocationRemainingTimeInMillis();
@@ -159,12 +154,6 @@ export function createReleaseReport(
       );
       return { state, message };
     };
-
-    if (!deps.isEnabled())
-      return finish(
-        'not-enabled',
-        'ContextGuard is not enabled in this environment. Nothing was read.',
-      );
 
     const remaining = deps.remainingMs();
     const deadline =
@@ -248,6 +237,7 @@ export function createReleaseReport(
           report,
           sources: releaseContext.sources,
           origin,
+          aiPanelAvailable: deps.aiPanelAvailable(),
         }),
       );
     } catch (error) {

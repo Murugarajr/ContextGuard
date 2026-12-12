@@ -1,5 +1,15 @@
 # Architecture and implementation decisions
 
+## 2026-12-12 — Rovo agent answers in every environment; AI panel stays development-only (R4 settled)
+
+**Context:** Judges appear to install the app from a link, and Forge describes links for production apps only. The agent answered "not enabled" outside development. Testing on sample projects also showed that Rovo sends "Mobile Dev Version 1.0" as the release with no project (3 of 3 tries), so the agent asked for a project the user had already named.
+
+**Decision:** Remove the environment check from the Rovo report. It reads as the user and makes no Forge LLM call, so D8 does not apply to it. Keep the check on AI claim candidates. Where they are off, the reply says that differences in meaning were not checked, and does not point to the panel. When no project is given or open, match the start of the release text against full project names and keys with one Jira search; the longest match wins, and a tie or incomplete search still asks.
+
+**Alternatives:** Changing only the prompt was rejected: it already describes this split and Rovo did not follow it.
+
+**Consequences:** Not deployed or checked live yet. If a different project's page is open, that project is still used; the reply names it and offers its releases.
+
 ## 2026-12-12 — Retry a failed Teamwork Graph query once and disclose unread issues
 
 **Context:** In 5 of 7 live Rovo reports on `6.6.0`, one Teamwork Graph query failed with `OperationNotSupported` from Atlassian's service while the next one succeeded. Separately, issues beyond the 15-request limit were never queried, yet dependencies were reported as fully checked.
@@ -19,7 +29,7 @@
 - **R1:** one action, `get-release-risk-report`, because the risk report already includes drift findings.
 - **R2:** a fixed headline, "Not ready" or "Needs review", based on the findings. It never says a release is safe to ship.
 - **R3:** leave out AI claim candidates, because data handling is unconfirmed (D8).
-- **R4:** limit the agent to the development environment for now. Settle this before submission.
+- **R4:** limit the agent to the development environment for now. Settled later the same day; see the entry above.
 
 Code writes the whole reply, and the panel's collectors and rules are reused unchanged. Inputs from the model are used only to look up names, never for access decisions or in JQL.
 

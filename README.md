@@ -132,7 +132,7 @@ This data is on the second development site and is synthetic. The agent does not
 - **Bitbucket is not connected,** so every assessment is partial and says so.
 - **Teamwork Graph errors:** Atlassian's service sometimes fails a query. In 10 live Rovo reports, 3 had an error and all 3 recovered on retry. If the retry also fails, the reply says some dependencies were not checked.
 - **Rovo follow-ups:** Rovo may answer a follow-up from its previous reply. Start a new chat after changing something in Jira.
-- **Rovo agent:** works with fix versions, not epics, and only in the development environment.
+- **Rovo agent:** works with fix versions, not epics. Version 6.7.0 answers only in the development environment; the code since then has no such limit but is not deployed.
 
 ## More documentation
 

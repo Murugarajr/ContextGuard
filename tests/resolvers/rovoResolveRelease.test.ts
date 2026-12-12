@@ -153,6 +153,63 @@ describe('project matching', () => {
   });
 });
 
+describe('project named inside the release', () => {
+  const mobile = [version('1', 'Version 1.0')];
+  const ask = (release: string, found: ReturnType<typeof projects>, contextProject?: string) => {
+    const jira = jiraWith(mobile);
+    vi.mocked(jira.searchProjects).mockResolvedValue(found);
+    return { jira, result: resolveRelease(jira, { release, contextProject }) };
+  };
+
+  it.each(['Mobile Dev Version 1.0', 'mobile  dev version 1.0', 'MOBL Version 1.0'])(
+    'finds the project in "%s" with one search',
+    async (release) => {
+      const { jira, result } = ask(
+        release,
+        projects(['7', 'MOB', 'Mobile Application'], ['8', 'MOBL', 'Mobile Dev']),
+      );
+      expect(await result).toMatchObject({
+        state: 'resolved',
+        project: { id: '8', key: 'MOBL' },
+        release: { id: '1' },
+        assumed: false,
+      });
+      expect(jira.searchProjects).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('prefers the longest project name', async () => {
+    const { result } = ask(
+      'Mobile Dev Version 1.0',
+      projects(['7', 'MOB', 'Mobile'], ['8', 'MOBL', 'Mobile Dev']),
+    );
+    expect(await result).toMatchObject({ project: { id: '8' } });
+  });
+
+  it.each([
+    ['a partial project name', projects(['8', 'MOBL', 'Mobile Development'])],
+    [
+      'two projects with the same name',
+      projects(['8', 'A', 'Mobile Dev'], ['9', 'B', 'Mobile Dev']),
+    ],
+    ['no visible project', projects()],
+    ['an incomplete search', { ...projects(['8', 'MOBL', 'Mobile Dev']), isLast: false }],
+  ])('asks for the project on %s', async (_, found) => {
+    const { jira, result } = ask('Mobile Dev Version 1.0', found);
+    expect(await result).toMatchObject({ state: 'needs-project', reason: 'missing' });
+    expect(jira.versions).not.toHaveBeenCalled();
+  });
+
+  it('does not search for a single word or when a project page is open', async () => {
+    const single = ask('v1.0', projects(['8', 'MOBL', 'Mobile Dev']));
+    expect(await single.result).toMatchObject({ reason: 'missing' });
+    expect(single.jira.searchProjects).not.toHaveBeenCalled();
+    const open = ask('Version 1.0', projects(), 'PAY');
+    expect(await open.result).toMatchObject({ project: { key: 'PAY' } });
+    expect(open.jira.searchProjects).not.toHaveBeenCalled();
+  });
+});
+
 describe('release matching', () => {
   const all = [
     version('1', 'Atlas Payments v4.2'),

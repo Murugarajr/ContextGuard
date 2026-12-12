@@ -23,11 +23,25 @@ The Rovo agent answers release questions through one read-only action, `get-rele
 - **Related fix:** issues and result pages left unread by a limit are now counted and make the source partial. They were previously reported as fully checked.
 - **Live result:** 10 of 10 Rovo reports had complete dependencies. 3 had the error (query 2 once, query 1 twice) and all 3 recovered. Reports took 2.5 to 3.8 s. The sample is small, so a double failure is still possible.
 
-**After `6.7.0` (local, not deployed):** the unused connection-check stub and its test are removed. There is no change in behaviour.
+**After `6.7.0` (not deployed):**
 
-**Not verified live:** the 40 s limit, a release with more than 15 issues, a user without access to the project, and a retry that fails twice. These have automated tests only.
+- The unused connection-check stub and its test are removed.
+- The Rovo report no longer depends on the environment (R4). AI claim candidates remain development-only, and the reply mentions the AI panel only where it is on.
+- A project named at the start of the release text, such as "Mobile Dev Version 1.0", is recognised.
+- `npm run check` passes with 990 tests in 63 files, and Forge lint reports no issues.
 
-**Open:** the agent is limited to the development environment (R4), and Rovo may answer a follow-up from its previous reply.
+**Sample projects on `one-atlas-mynq` (live on `6.7.0`, read only):**
+
+| Release                     | Result                                                                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mobile Dev, Version 1.0     | 60 / 100 in Rovo, with the same eight −5 deductions in the panel. All eight are missing acceptance criteria                                 |
+| Platform Development, Alpha | 0 / 100 in 5.5 s. Jira holds over 10,000 issues; the reply says only the first 100 were read. All 100 risks are missing acceptance criteria |
+
+No blockers, unready dependencies or linked pages were found in the issues read, so the sample data does not show drift or dependency checks. Five queries failed across three reports and all recovered on retry.
+
+**Not verified live:** the 40 s limit, a user without access to the project, and a retry that fails twice. These have automated tests only.
+
+**Open:** Rovo may answer a follow-up from its previous reply.
 
 ## Phase 4 semantic claims: disclose heading and Page Properties clipping — deployed to development (`6.3.0`) and live-verified — 2026-12-12
 
