@@ -4,6 +4,17 @@ Updated: 2026-12-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Demo data button — deployed to development (`7.0.0`) and live-verified on one site — 2026-12-12
+
+The panel can create one labelled, fictional release after the user confirms the full list. The plan, scopes and live results are in [docs/DEMO_DATA_PLAN.md](docs/DEMO_DATA_PLAN.md).
+
+- **Deployment:** commit `d35f8aa`, major version 7 with five new scopes, approved by the user. `one-atlas-mynq` is upgraded. `contextguard-dev` stays on major 6 and shows "Outdated app".
+- **Live result:** 35 / 100 in the panel and in Rovo, with the same four findings. A second click created nothing.
+- **Checks:** `npm run check` passes with 1,030 tests in 65 files.
+- **Limits:** the code creates but never edits or deletes, never retries a write, and is not available to Rovo.
+- **Not verified live:** cancelling, missing permissions, a site without Confluence, and a clean site.
+- **Open:** remove the button and its scopes after judging (B5).
+
 ## Phase 5 Rovo agent: release-readiness report and dependency retry — deployed to development (`6.6.0` to `6.8.0`) and live-verified — 2026-12-12
 
 The Rovo agent answers release questions through one read-only action, `get-release-risk-report`, with the panel's own collectors, rules and score. The plan, decisions R1 to R4 and live results are in [docs/PHASE5_ROVO_ACTION_PLAN.md](docs/PHASE5_ROVO_ACTION_PLAN.md). Scopes are unchanged. Both `one-atlas-mynq.atlassian.net` and `contextguard-dev.atlassian.net` are on major 6, Up-to-date; the live checks below ran on `one-atlas-mynq`.

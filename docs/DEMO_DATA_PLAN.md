@@ -1,6 +1,6 @@
 # Demo data button (plan)
 
-**Status 2026-12-12:** approved as recommended (B1 to B5). The timing test passed (section 7). The button and its tests are built but not deployed or checked live.
+**Status 2026-12-12:** approved as recommended (B1 to B5). The timing test passed (section 7). Version 7.0.0 is deployed to development and the main live checks passed on `one-atlas-mynq` (below).
 
 ## 1. Goal
 
@@ -99,6 +99,18 @@ Two temporary issues were created outside the v4.2 release, PAY-4 blocked by PAY
 New links appear fast enough for the button. A third link timing (0.4 s) was discarded because the old link was still showing. The slow removal affects ContextGuard in general: it can report a dependency for a minute or more after its link is removed.
 
 **Live checks:** a clean run scores 35 in the panel and in Rovo; a second click creates nothing; cancelling creates nothing; a user without permission gets a clear message; a site without Confluence still works; every created item carries the demo name or label.
+
+### Live checks (`7.0.0`, `one-atlas-mynq`, Mobile Dev, 2026-12-12)
+
+| Check                                     | Result                                                                                             |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| One click creates everything              | Pass. Release, MOBL-58 to MOBL-62, one link and one page in the Mobile Development space           |
+| Panel score                               | Pass. 70 at first, then 35 after both **Collect** buttons; the dependency was found the first time |
+| Rovo score                                | Pass. 35, with the same four findings, in 3.5 s                                                    |
+| Second click                              | Pass. Offered the existing release; a Jira search confirmed nothing was added                      |
+| Every item carries the demo name or label | Pass                                                                                               |
+| Cancel, no permission, and no Confluence  | Not checked live. Covered by automated tests                                                       |
+| A clean site without our test data        | Not checked. Needs the production link                                                             |
 
 ## 8. Decisions
 

@@ -9,7 +9,7 @@ It is an Atlassian Forge app with two ways in:
 
 ## Current status
 
-Development version **6.8.0** is installed on two development sites, for Jira and Confluence. There is no production deployment or Marketplace listing. The live checks behind each feature are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+Development version **7.0.0** is installed on one development site, and **6.8.0** on another, both for Jira and Confluence. There is no production deployment or Marketplace listing. The live checks behind each feature are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## What it checks
 
@@ -96,10 +96,10 @@ In Jira, open a software project and choose **ContextGuard** in the project navi
 | `read:graph:issue:jira` | Blocking dependencies through Teamwork Graph   |
 | `storage:app`           | Saved snapshots                                |
 
-The demo data button adds five more when it is deployed: `write:jira-work`, `write:project-version:jira`, `read:project-version:jira`, `write:page:confluence` and `read:space:confluence`. They will be removed after judging.
+The demo data button (7.0.0) needs five more: `write:jira-work`, `write:project-version:jira`, `read:project-version:jira`, `write:page:confluence` and `read:space:confluence`. They will be removed after judging.
 
 - **The user's own access:** all Jira, Confluence and Teamwork Graph reads run as the signed-in user, so Atlassian applies that person's permissions.
-- **Reads only, with one exception:** the **Set up demo data** button, which is not deployed yet, creates one labelled demo release, five issues, a link and an optional Confluence page. It lists them first and needs a confirmation. ContextGuard never edits or deletes anything in Jira or Confluence, and the Rovo agent cannot write.
+- **Reads only, with one exception:** the **Set up demo data** button creates one labelled demo release, five issues, a link and an optional Confluence page. It lists them first and needs a confirmation. ContextGuard never edits or deletes anything in Jira or Confluence, and the Rovo agent cannot write.
 - **Untrusted input:** project and release names from Rovo are only used for lookup, never for access decisions. Page and issue titles are cleaned before they reach the agent.
 - **Snapshots:** hold issue fields only. They leave out people, descriptions, comments and page content.
 - **Logs:** hold fixed codes, counts and timings, plus Atlassian's request IDs for errors.

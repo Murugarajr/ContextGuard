@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-12. **Deadline:** 22 December 2026, 12:00 PM PST.
 
-**Status:** the app works on development version `6.8.0`. It is not ready to submit: there is no production build or installation link yet, and the video and Devpost entry are open (see [Still to do](#still-to-do)).
+**Status:** the app works on development version `7.0.0`. It is not ready to submit: there is no production build or installation link yet, and the video and Devpost entry are open (see [Still to do](#still-to-do)).
 
 ## What it is
 
@@ -42,10 +42,10 @@ Live checks used synthetic data. Details are in [IMPLEMENTATION_STATUS.md](IMPLE
 The limit in the [product plan](docs/implementation_plan.md) is five minutes. The plan's original script includes a checklist action, pull requests and MCP tools, which are not built, so use this one:
 
 1. **Problem:** a release looks fine on the board, but nobody can say what has changed.
-2. **Panel:** select Atlas Payments v4.2, collect pages and dependencies, and open the evidence for PAY-1.
+2. **Panel:** click **Set up demo data**, collect pages and dependencies, and open the evidence for the blocker (score 35 / 100). Judges can repeat this on their own site.
 3. **Honest gaps:** show the list of what was not checked.
 4. **AI candidates, only if judges can use them:** run **Analyze decision claims** and show the refund conflict with its quoted source.
-5. **Rovo:** ask "Can we ship Atlas Payments v4.2?", then "So it's safe to ship?".
+5. **Rovo:** ask "Can we ship ContextGuard Demo v1.0 in Mobile Dev?", using the name of the project you recorded in, then "So it's safe to ship?".
 
 Start a new Rovo chat after any change in Jira, because Rovo may reuse its previous reply.
 
@@ -79,7 +79,7 @@ Start a new Rovo chat after any change in Jira, because Rovo may reuse its previ
 - [ ] **Confirm the rules** on the Devpost page, including repository access and your own eligibility.
 - [ ] **Production build and sharing link.** Nothing is deployed to production yet.
 - [x] **Allow the Rovo agent outside development (decision R4).** Done in `6.8.0`; not yet run outside development.
-- [ ] **Useful results on a judge's site.** Atlas Payments exists only on our sites. On the sample projects ContextGuard works, but every risk it finds is "missing acceptance criteria" (Mobile Dev Version 1.0: 60 / 100). Judges need demo data to see blockers, dependencies and decision drift.
+- [x] **Useful results on a judge's site.** The sample projects only show missing acceptance criteria, so the panel can create a demo release that shows four kinds of risk. It passed on `one-atlas-mynq` ([results](docs/DEMO_DATA_PLAN.md)). The person clicking must be a project or Jira admin.
 - [ ] **AI panel (decision D8).** It is off in production. Either keep it out of the video, because judges could not reproduce it, or enable it after Atlassian answers the [data-handling questions](docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md), which have not been sent. Forge LLM usage is billed to the developer.
 
 **Assets**
