@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-12. **Deadline:** 22 December 2026, 12:00 PM PST.
 
-**Status:** the app works on development version `7.0.0`. It is not ready to submit: production `2.0.0` is deployed but not installed or tested, there is no installation link yet, and the video and Devpost entry are open (see [Still to do](#still-to-do)).
+**Status:** the app works on development version `7.0.0`. It is not ready to submit: production `2.0.0` is deployed and has an installation link, but is not installed or tested on any site, and the video and Devpost entry are open (see [Still to do](#still-to-do)).
 
 ## What it is
 
@@ -77,7 +77,7 @@ Start a new Rovo chat after any change in Jira, because Rovo may reuse its previ
 **Blocking**
 
 - [ ] **Confirm the rules** on the Devpost page, including repository access and your own eligibility.
-- [ ] **Sharing link and clean-site test.** Production `2.0.0` was deployed on 2026-12-12. Still needed: create the installation link, then install from it on a clean site and test the panel, demo data and Rovo.
+- [ ] **Sharing link and clean-site test.** Production `2.0.0` was deployed on 2026-12-12. Sharing with anyone was turned on the same day. Copy the link from **Distribution** in the Atlassian developer console, and don't put it in this repository. The install page shows the [privacy policy](https://github.com/Murugarajr/contextguard-support/blob/main/PRIVACY.md) and a public support page. Still needed: install from the link on a clean site and test the panel, demo data and Rovo.
 - [x] **Allow the Rovo agent outside development (decision R4).** Done in `6.8.0`; not yet run outside development.
 - [x] **Useful results on a judge's site.** The sample projects only show missing acceptance criteria, so the panel can create a demo release that shows four kinds of risk. It passed on `one-atlas-mynq` ([results](docs/DEMO_DATA_PLAN.md)). The person clicking must be a project or Jira admin.
 - [ ] **AI panel (decision D8).** It is off in production. Either keep it out of the video, because judges could not reproduce it, or enable it after Atlassian answers the [data-handling questions](docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md), which have not been sent. Forge LLM usage is billed to the developer.

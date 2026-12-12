@@ -80,7 +80,7 @@ There is no delete button. Deleting needs two more scopes, and some projects lim
 | 14–15 Dec  | Build the button and tests. `npm run check` and Forge lint pass                                                        |
 | 16 Dec     | Deploy to development, approve the new scopes, run the live checks                                                     |
 | **16 Dec** | **Cut-off: if the live checks have not passed by the end of the day, switch to the fallback**                          |
-| 17 Dec     | Deploy to production (done 12 Dec, `2.0.0`), create the installation link, and test it on a clean site                 |
+| 17 Dec     | Deploy to production (`2.0.0`) and create the installation link (both done 12 Dec), then test it on a clean site       |
 | 18–19 Dec  | Record the video and take screenshots                                                                                  |
 | 20–21 Dec  | Finish and submit the entry, a day before the deadline                                                                 |
 

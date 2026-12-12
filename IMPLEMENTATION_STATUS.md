@@ -10,7 +10,7 @@ The panel can create one labelled, fictional release after the user confirms the
 
 - **Deployment:** commit `d35f8aa`, major version 7 with five new scopes, approved by the user. `one-atlas-mynq` is upgraded. `contextguard-dev` stays on major 6 and shows "Outdated app".
 - **Live result:** 35 / 100 in the panel and in Rovo, with the same four findings. A second click created nothing.
-- **Production:** commit `999fae9` was deployed to production as `2.0.0` on 2026-12-12, with user approval. It is not installed on any site, so nothing has been checked live there. The AI panel is off outside development (D8).
+- **Production:** commit `999fae9` was deployed to production as `2.0.0` on 2026-12-12, with user approval. Sharing with anyone is on, with an installation link from the developer console. It is not installed on any site, so nothing has been checked live there. The AI panel is off outside development (D8).
 - **Checks:** `npm run check` passes with 1,030 tests in 65 files.
 - **Limits:** the code creates but never edits or deletes, never retries a write, and is not available to Rovo.
 - **Not verified live:** cancelling, missing permissions, a site without Confluence, and a clean site.

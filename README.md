@@ -89,6 +89,8 @@ In Jira, open a software project and choose **ContextGuard** in the project navi
 
 ## Permissions and privacy
 
+The public [privacy policy](https://github.com/Murugarajr/contextguard-support/blob/main/PRIVACY.md) is in a separate repository. Update it when the app's data handling changes.
+
 | Scope                   | Used for                                       |
 | ----------------------- | ---------------------------------------------- |
 | `read:jira-work`        | Projects, versions and issues                  |
