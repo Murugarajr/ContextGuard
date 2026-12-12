@@ -1,0 +1,101 @@
+# Demo data button (plan)
+
+**Status 2026-12-12:** approved as recommended (B1 to B5). Nothing is built yet.
+
+## 1. Goal
+
+Someone who installs ContextGuard on a fresh site can click one button and see a release with a blocker, an unready dependency and an outdated decision.
+
+**Why:** on Atlassian's sample projects, every risk ContextGuard found was "missing acceptance criteria". Judges reportedly test on sites like that, so they would miss the features that set it apart.
+
+**Done when:** on a site without our test data, one click creates the release, and both the panel and Rovo score it **35 / 100** with the four findings in section 2.
+
+## 2. What the button creates
+
+Everything goes into the Jira project the user has open and one Confluence space they choose. Every name says it is a demo, and every issue has the label `contextguard-demo`.
+
+| Item                                                   | Where            | Finding                                | Points |
+| ------------------------------------------------------ | ---------------- | -------------------------------------- | ------ |
+| Release "ContextGuard Demo v1.0"                       | Jira             | None                                   |        |
+| Issue 1: labelled `release-blocker`                    | In the release   | Unresolved release blocker             | −25    |
+| Issue 2: blocked by issue 5                            | In the release   | Dependency not done                    | −20    |
+| Issue 3: links to the decision page                    | In the release   | Superseded decision                    | −15    |
+| Issue 4: no acceptance criteria                        | In the release   | Missing acceptance criteria            | −5     |
+| Issue 5: work owned by "another team"                  | Outside release  | None; it is the dependency for issue 2 |        |
+| Page "[Superseded] ContextGuard demo: refund approval" | Confluence space | None; it is the evidence for issue 3   |        |
+
+Issues 1 to 3 include acceptance criteria, so each shows one problem only. All text is fictional and fixed in code.
+
+**If time allows:** a second page edited after its issue moved to In Progress, to show "changed after work began" (−10). It needs a workflow transition, which varies by project.
+
+## 3. How it works
+
+1. The button is in the ContextGuard panel. It is not available to Rovo, so the agent stays read-only.
+2. The user picks a Confluence space. A confirmation lists each item and where it will go. Nothing is created until they confirm.
+3. ContextGuard checks first: the user's Jira permissions, the project's issue type and required fields, and that no demo release exists already.
+4. It creates the release, the page, the issues and then the link, all as the signed-in user.
+5. It opens the new release and lists everything it made, with links.
+
+If a step fails, it stops and lists what was already created. It never retries a write automatically, because that could create duplicates.
+
+Without Confluence, or without permission to add a page, it offers to continue without issue 3's page and says which finding will be missing (score 50).
+
+## 4. Permissions
+
+ContextGuard only reads Jira and Confluence today. The button needs five more scopes:
+
+| Scope                        | Why                                     |
+| ---------------------------- | --------------------------------------- |
+| `write:jira-work`            | Create the issues and the blocking link |
+| `write:project-version:jira` | Create the release                      |
+| `read:project-version:jira`  | Required with the scope above           |
+| `write:page:confluence`      | Create the decision page                |
+| `read:space:confluence`      | List the spaces the user can choose     |
+
+- **Admins must approve it.** Forge lint accepts these scopes and marks the change as a major version. Both current sites need to approve the upgrade. A new install approves everything once.
+- **These scopes are broader than the button.** `write:jira-work` also allows editing and deleting issues. Our code will contain only the create calls listed above, and a test will check that.
+- **The user needs "Administer Projects"** in the open project, because Jira requires it to create a release. The button explains this if they don't have it.
+
+## 5. Removing the demo data
+
+There is no delete button. Deleting needs two more scopes, and some projects limit who can delete issues: Jira refused our own delete of PAY-3. Instead, the panel keeps a short "How to remove the demo data" note with the search `labels = contextguard-demo`, plus the release and page to delete.
+
+## 6. Risks
+
+| Risk                                                                  | Response                                                                                                                                    |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Teamwork Graph may take time to show a new link. The delay is unknown | Measure it on day 1. Until it appears, the dependency is listed as not checked and the score is 55. The panel says to collect again shortly |
+| A project may have required fields or lack the needed ones            | Check before creating anything, and name the field that stops it                                                                            |
+| Judges may not be project admins                                      | Unconfirmed. Setup steps suggest using a project they administer                                                                            |
+| Write access weakens the "read only" message                          | The README says exactly what is written and when. The agent stays read-only                                                                 |
+| It takes time from the video and the entry                            | The cut-off in section 7                                                                                                                    |
+
+**Fallback: a built-in sample release.** The panel would run the same rules on fictional evidence stored in the app. It needs no new permissions or cleanup and works on any site. Its evidence links would not open real issues, and it would not show ContextGuard reading live data.
+
+## 7. Schedule
+
+| Date       | Step                                                                                                                   |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 13 Dec     | Decisions. Then a trial on `one-atlas-mynq`: create one link by hand and time how long Teamwork Graph takes to show it |
+| 14–15 Dec  | Build the button and tests. `npm run check` and Forge lint pass                                                        |
+| 16 Dec     | Deploy to development, approve the new scopes, run the live checks                                                     |
+| **16 Dec** | **Cut-off: if the live checks have not passed by the end of the day, switch to the fallback**                          |
+| 17 Dec     | Deploy to production, create the installation link, and test it on a clean site                                        |
+| 18–19 Dec  | Record the video and take screenshots                                                                                  |
+| 20–21 Dec  | Finish and submit the entry, a day before the deadline                                                                 |
+
+Each deploy, permission approval and write to a live site needs your approval first.
+
+**Live checks:** a clean run scores 35 in the panel and in Rovo; a second click creates nothing; cancelling creates nothing; a user without permission gets a clear message; a site without Confluence still works; every created item carries the demo name or label.
+
+## 8. Decisions
+
+| #   | Question                                          | Recommendation                                                                                               |
+| --- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| B1  | Add the five scopes, including write access?      | **Yes, for the competition build.** Real data with working links is stronger evidence than a built-in sample |
+| B2  | Include the Confluence page?                      | **Yes.** Decision drift is what sets ContextGuard apart. Leaving it out would save two scopes                |
+| B3  | Leave out a delete button?                        | **Yes.** It avoids two more scopes and a risky feature                                                       |
+| B4  | Use the built-in sample as the fallback?          | **Yes.** It is safer than asking judges to create data by hand                                               |
+| B5  | Remove the button and write scopes after judging? | **Yes, before any public release.** Keep them during judging, when changes are reportedly not allowed        |
+
+Scopes and permissions were read on 2026-12-12 from Atlassian's published API descriptions for [Jira](https://developer.atlassian.com/cloud/jira/platform/swagger-v3.v3.json) and [Confluence](https://dac-static.atlassian.com/cloud/confluence/openapi-v2.v3.json).
