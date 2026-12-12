@@ -9,6 +9,10 @@ modules:
   function:
     - key: resolver
       handler: index.handler
+  llm:
+    - key: contextguard-claims
+      model:
+        - claude
 resources:
   - key: frontend
     path: static/frontend/build

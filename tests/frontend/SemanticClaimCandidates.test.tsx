@@ -152,10 +152,14 @@ describe('SemanticClaimCandidates', () => {
     mockedInvoke.mockResolvedValueOnce(configuredStatus).mockResolvedValueOnce(ok(completed()));
     const { panel, openLink } = renderPanel();
     await userEvent.click(within(panel).getByRole('button', { name: 'Analyze decision claims' }));
+    expect(
+      await within(panel).findByText(/Development testing only: analyze synthetic test pages/),
+    ).toBeTruthy();
     await userEvent.click(
       await within(panel).findByRole('button', { name: 'Send 1 page for analysis' }),
     );
     await waitFor(() => expect(callsTo('analyzeDecisionClaims')).toHaveLength(1));
+    expect(callsTo('getClaimAnalysisStatus')).toHaveLength(1);
     expect(callsTo('analyzeDecisionClaims')[0]![1]).toEqual({
       release: { kind: 'version', id: '42' },
       pageId: '123',

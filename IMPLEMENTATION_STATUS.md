@@ -4,6 +4,22 @@ Updated: 2026-12-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Phase 4 semantic claims Increment 2 — Forge LLMs adapter deployed (`6.0.0`), live verification PENDING — 2026-12-12
+
+- **Dependencies:** `@forge/llm` `^1.1.1` (1.1.1) added and `@forge/api` `^8.5.0` → `^8.6.0` (8.6.0, deduplicated). Lockfile changes are limited to those packages and `@forge/api`'s own dependencies: `@forge/egress` 3.0.2, `@forge/manifest` 13.10.0, `@forge/util` 4.1.0 and a nested `@forge/i18n` 1.0.2.
+- **Manifest:** the only change is `modules.llm: [{ key: contextguard-claims, model: [claude] }]`. Scopes, permissions, compatibility and runtime are unchanged.
+- **Adapter:** `src/backend/ai/forgeLlmClaimModel.ts`.
+  - Calls `claude-haiku-5-5` (step-up `claude-sonnet-5-5`) with no `temperature`, `top_p` or tools, and caps output tokens.
+  - Maps finish reasons and HTTP status to closed codes and never exposes error text.
+  - Is enabled only when `getAppContext().environmentType` is `DEVELOPMENT` (D8); anywhere else, or if the environment can't be read, it reports `not-configured`.
+  - The UI disclosure adds a "Development testing only" note.
+- **Local validation:** `npm run check` passes (59 files / 850 tests; new `tests/resolvers/forgeLlmClaimModel.test.ts` with `@forge/llm` mocked). `npm run forge:lint` shows 0 errors, 0 warnings and 1 expected approval (`MAJOR_VERSION_RULE`, "usage of core:llm module").
+- **Deploy:** `npm run forge:deploy -- --approve MAJOR_VERSION_RULE` produced **6.0.0** in `development` (Runs on Atlassian eligible).
+  - `forge install --upgrade --environment development --site contextguard-dev.atlassian.net --product jira`: the interactive prompt showed only "Do you want to continue?" with **no scopes listed** (the `llm` module adds none). The CLI did not show the Forge LLMs disclosure; Atlassian says admins see it during installation and on the Marketplace listing, which was not checked in a browser.
+  - Completed with `--confirm-scopes --non-interactive` after reviewing that prompt. `forge install list` reports `4fa8fd7c-…` **Version 6, Up-to-date** (Jira required, Confluence).
+- **Live verification: NOT DONE.** Claude in Chrome was not connected in this session, so none of the 14 checks have been run and no temporary Jira or Confluence data was created. No model call has been made, so latency against the 25 s resolver limit is **unmeasured**. `forge logs --environment development --since 30m` after the deploy was empty.
+- **D8 open:** the data-handling enquiry is drafted (`docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md`) and not yet sent.
+
 ## Phase 4 semantic claims Increment 1 — opt-in foundation, no model configured — 2026-12-12 (local; deployed baseline remains 5.8.0; not deployed by decision D7)
 
 Implemented locally the opt-in semantic claim-extraction pipeline from [docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md](docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md), behind a provider-neutral `ClaimModel` interface. The shipped model is `notConfiguredClaimModel`. There are no `manifest.yml`, scope, `package.json`/lockfile, snapshot-schema, storage or connector changes, and no network calls.
@@ -1283,7 +1299,7 @@ The existing `jira.collector.ts` is a working release collector. The 2026-11-07 
 - [x] Implement deterministic Phase 4 read-only decision-drift foundations (`src/shared/drift/pageCues.ts`, `decisionDrift.ts`, `snapshotDrift.ts`, `DecisionDriftPanel.tsx`, and `SnapshotComparison.tsx` commitment drift callout; `decision-superseded` `−15`, `decision-changed-after-work` `−10` suppressing overlapping `stale-requirement` `−5`, `done-work-unready-dependency` `0`, fail-closed `not-evaluated` handling) without new scopes or external LLMs; deployed as `5.2.0` (`6a23162`) and live-verified on `contextguard-dev.atlassian.net`.
 - [x] Implement deterministic Phase 4 Increment 2 precision improvements (`src/shared/context/adfMetadata.ts`, structured Page Properties / status macro / heading / label / version-history provenance, false-positive controls, fail-closed unavailable/partial version-history handling, enriched explanations, and `DecisionDriftPanel` provenance disclosures) without new scopes, Confluence crawling, or external LLMs; deployed as `5.4.0` (`3c657c6`) and live-verified on `contextguard-dev.atlassian.net`, including the v3 post-work version-history sequence.
 - [x] Build the opt-in semantic claim foundation locally (Increment 1, 2026-12-12): allowlisted and redacted input, strict `claims.v1` schema with verbatim-evidence checks, code-assigned unscored tiers, and `SemanticClaimCandidates` UI behind a `notConfigured` model. Not deployed (D7).
-- [ ] Extract LLM claims through a strict validated schema and preserve source metadata. Schema and validation are implemented locally; a model is not yet approved or configured (Increment 2, D1/D8).
+- [ ] Extract LLM claims through a strict validated schema and preserve source metadata. The Forge LLMs adapter (`claude-haiku-5-5`, development-only under D8) is deployed as `6.0.0`; live verification on synthetic data is pending, and the D8 data-handling confirmation is outstanding.
 - [ ] Compare versions for added, removed, changed, and contradictory claims.
 - [ ] Match implementation through deterministic links, semantic candidates, and LLM verification.
 - [ ] Filter low-confidence matches and display previous/current decisions with affected work and evidence.

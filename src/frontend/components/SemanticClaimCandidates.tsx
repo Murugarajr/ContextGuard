@@ -206,11 +206,17 @@ export function SemanticClaimCandidates({
           {configured &&
             claims.status.state === 'ready' &&
             claims.status.status.state === 'configured' && (
-              <p>
-                Each page below is re-read as you and sent, one page per request, to{' '}
-                <strong>{claims.status.status.modelLabel}</strong>. Results are not saved and do not
-                affect the confidence score.
-              </p>
+              <>
+                <p>
+                  Each page below is re-read as you and sent, one page per request, to{' '}
+                  <strong>{claims.status.status.modelLabel}</strong>. Results are not saved and do
+                  not affect the confidence score.
+                </p>
+                <p className="semantic-unavailable" role="note">
+                  Development testing only: analyze synthetic test pages, not real customer content.
+                  Data-handling terms for this model are awaiting written confirmation.
+                </p>
+              </>
             )}
           <p>
             <strong>{plural(eligible.length, 'page')} would be analyzed:</strong>

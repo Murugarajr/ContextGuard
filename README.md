@@ -35,7 +35,7 @@ ContextGuard helps engineering and delivery teams answer: **Can we release safel
   - **Teamwork Graph** integration (`teamworkGraph.collector.ts`) — not implemented; requires separate scope and tenant availability verification.
   - Deployment-issue release selection and recently viewed releases.
 - **Phase 3 remaining rules:** `unreviewedPullRequests`, `dependencyReadiness`, and `staleRequirements` (dependent on Bitbucket, Teamwork Graph, and release-wide Confluence context), plus live verification on `contextguard-dev.atlassian.net`.
-- **Phase 4:** Deterministic decision drift is implemented and live-verified (development `5.8.0`). The opt-in semantic claim foundation (`src/shared/semantic/`, `src/backend/ai/`, `SemanticClaimCandidates`) is implemented locally with **no model configured**: it sends nothing until a provider is approved and wired in (see [docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md](docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md)).
+- **Phase 4:** Deterministic decision drift is implemented and live-verified (development `5.8.0`). The opt-in semantic claim foundation (`src/shared/semantic/`, `src/backend/ai/`, `SemanticClaimCandidates`) is deployed to `development` as `6.0.0` using Atlassian-hosted Forge LLMs (`claude-haiku-5-5`). It is **development-only** (synthetic test data) until Atlassian confirms data handling in writing, and live verification is pending (see [docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md](docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md)).
 - **Phase 5:** Rovo agent (`rovo:agent`), Rovo actions (`rovo:action`), safe pre-release checklist writes, and audit log.
 - **Phase 6:** Read-only MCP tools (`rovo:mcp`).
 - **Phases 7–8:** Remaining UI polish (`DecisionDriftPanel`, `ActionBar`, Rovo chat entry) and final hackathon demo/submission artifacts.

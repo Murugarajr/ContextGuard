@@ -10,7 +10,7 @@ import { createSnapshotHandlers } from './backend/resolvers/snapshot.resolver';
 import { ReleaseSnapshotService } from './backend/storage/snapshotService';
 import { kvsSnapshotStore } from './backend/storage/kvsSnapshotStore';
 import { createSemanticClaimHandlers } from './backend/resolvers/semanticClaims.resolver';
-import { notConfiguredClaimModel } from './backend/ai/claimModel';
+import { createForgeLlmClaimModel } from './backend/ai/forgeLlmClaimModel';
 
 const resolver = new Resolver();
 const collector = new JiraReleaseCollector(jiraReader);
@@ -20,9 +20,10 @@ const handlers = createContextHandlers(
   confluence,
   new TeamworkGraphCollector(teamworkGraphReader),
 );
-// Increment 1: no model is approved or configured, so semantic analysis fails closed and reads
-// nothing. A provider adapter replaces this only after separate approval (Increment 2).
-const claims = createSemanticClaimHandlers(collector, confluence, notConfiguredClaimModel);
+// Increment 2 (D1/D9): Forge LLMs, claude-haiku-5-5. D8: enabled only in the DEVELOPMENT
+// environment, on synthetic data, until data handling is confirmed in writing; elsewhere it
+// reports "not configured" and reads or sends nothing.
+const claims = createSemanticClaimHandlers(collector, confluence, createForgeLlmClaimModel());
 const snapshots = createSnapshotHandlers(new ReleaseSnapshotService(collector, kvsSnapshotStore));
 resolver.define('listReleases', handlers.listReleases);
 resolver.define('getReleaseIssues', handlers.getReleaseIssues);

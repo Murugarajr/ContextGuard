@@ -172,6 +172,23 @@
 
 **Consequences:** Tested locally via Vitest; requires explicit patch deployment approval to live-verify on `contextguard-dev.atlassian.net`.
 
+## 2026-12-12 — Phase 4 semantic claims Increment 2: Forge LLMs adapter, development-only (D1, D8, D9)
+
+**Context:** Increment 1 shipped the opt-in pipeline behind a not-configured model. The user approved Forge LLMs (D1) with `claude-haiku-5-5` as the default and `claude-sonnet-5-5` as the documented step-up (D9). Under D8, live testing is limited to temporary synthetic dev data until Atlassian confirms data handling in writing.
+
+**Decision:** Add `@forge/llm@1.1.1`, bump `@forge/api` to `^8.6.0` (required by `@forge/llm`; one deduplicated copy), and add a single manifest module `llm: [{ key: contextguard-claims, model: [claude] }]` with no scope, permission, egress or compatibility change. Implement `src/backend/ai/forgeLlmClaimModel.ts`:
+
+- one non-streaming `chat` call per page: system and user messages plus `max_completion_tokens`, with no `temperature`, `top_p` or tools
+- finish reasons `stop`/`end_turn`/`stop_sequence` count as complete; `length`/`max_tokens` count as cut off; anything else is rejected
+- HTTP 429 maps to `model-rate-limited`, 408/504 to `model-timeout`, and everything else to `model-unavailable`; error text is never read out
+- **D8 is enforced in code:** the model reports `configured` only when `getAppContext().environmentType` is `DEVELOPMENT`. Any other environment, or any failure to read it, reports `not-configured` and reads or sends nothing.
+
+The UI disclosure states "Development testing only … Data-handling terms … awaiting written confirmation". The strict validator, verbatim-evidence checks, redaction, allowlist, 20,000-character cap, 20 s resolver timeout and zero score impact are unchanged.
+
+**Open item (D8), not resolved:** Atlassian has not confirmed in writing where inference runs, how long prompts and completions are retained and by whom, whether content is used for training, whether Bedrock or the model provider can see app content, or the Marketplace data-handling terms. The enquiry is drafted in `docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md` (not yet sent). Until it is answered: synthetic dev data only; not enabled or advertised for real releases or production.
+
+**Consequences:** Deployed to `development` as **6.0.0** (`--approve MAJOR_VERSION_RULE`, "usage of core:llm module"; Runs on Atlassian eligible). The installation was upgraded to **Version 6, Up-to-date** (Jira required, Confluence); the CLI prompt listed no scopes. **Live verification is pending:** Claude in Chrome was not connected in this session.
+
 ## 2026-12-12 — Phase 4 semantic claims Increment 1: opt-in foundation behind a not-configured model
 
 **Context:** With deterministic decision drift complete and live-verified through `5.8.0`, the next step is opt-in LLM semantic claim extraction that complements (never replaces) the rules. Forge LLMs was verified against official Atlassian sources (GA on 29 July 2026; no egress; Runs on Atlassian preserved; adding the `llm` module forces a major version and admin approval; residency, retention and training terms not stated; UI resolver runtime 25 s). See `docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md` §4.1.
