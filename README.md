@@ -9,7 +9,7 @@ It is an Atlassian Forge app with two ways in:
 
 ## Current status
 
-Development version **7.0.0** is installed on one development site, and **6.8.0** on another, both for Jira and Confluence. There is no production deployment or Marketplace listing. The live checks behind each feature are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+Development version **7.0.0** is installed on one development site, and **6.8.0** on another, both for Jira and Confluence. Production **2.0.0** has the same code but is not installed or tested on any site yet, and there is no Marketplace listing. The live checks behind each feature are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## What it checks
 
