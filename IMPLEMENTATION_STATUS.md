@@ -4,9 +4,9 @@ Updated: 2026-12-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
-## Phase 4 semantic claims `6.1.0` fix increment — prepared locally, not deployed — 2026-12-12
+## Phase 4 semantic claims `6.1.0` fix increment — deployed to development and re-verified — 2026-12-12
 
-Fixes the four defects found in the `6.0.0` live verification (next sections). Nothing was deployed or pushed. `manifest.yml`, scopes, dependencies, the development-only guard (D8) and the synthetic-data restriction are unchanged, so Forge should number the next deploy as a minor version (expected `6.1.0`). Decisions: D10 and D11 in `DECISIONS.md`.
+Fixes the four defects found in the `6.0.0` live verification (later sections). Committed as `a436d0f`, deployed to `development` as **6.1.0** and re-verified on fresh synthetic data (next section). `manifest.yml`, scopes, dependencies, the development-only guard (D8) and the synthetic-data restriction are unchanged, so Forge should number the next deploy as a minor version (expected `6.1.0`). Decisions: D10 and D11 in `DECISIONS.md`.
 
 **1. Cut-off output (high).**
 
@@ -70,7 +70,7 @@ Fixes the four defects found in the `6.0.0` live verification (next sections). N
 
 **Local validation:** `npm run lint`, `npm run format:check`, `npm run test` (60 files / 883 tests), `npm run build` and `npm run check` all pass.
 
-**Re-verification plan after an approved deploy (checks 4, 5, 7 and 14),** with fresh temporary synthetic data in `PAY`/`SD` and full cleanup as in the `6.0.0` run:
+**Re-verification plan (executed 2026-12-12 on 6.1.0, all passed; see the next section) for checks 4, 5, 7 and 14,** with fresh temporary synthetic data in `PAY`/`SD` and full cleanup as in the `6.0.0` run:
 
 - **4 (contradiction):** an `ADR-91`-style page, analyzed 3 times. Pass: all 3 `completed` with a `contradicts` relation, `needs-review`, score 0; logs `stop: normal` and `outputTokens` well under 4,000.
 - **5 (low confidence):** an ambiguous page. Pass: `completed`, with nothing `advisory` or `corroborated` unless it is justified.
@@ -86,6 +86,134 @@ Fixes the four defects found in the `6.0.0` live verification (next sections). N
 - **Admin-consent prompt wording:** still unobserved; verify in a fresh interactive install on a test site before any distribution.
 - **D8 data-handling enquiry:** `docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md` is still **unsent**; the user will review and send it. Until a written reply arrives: development only, synthetic data only, not enabled for production or real releases.
 - **Clipping:** headings and Page Properties values are still clipped at 160 characters at collection without a flag. That was out of scope for this increment.
+
+## `6.1.0` re-verification (checks 4, 5, 7 and 14) on `contextguard-dev.atlassian.net` — 2026-12-12
+
+**Result: all four checks pass. No defects were found.** The `6.0.0` defects 1–4 are fixed live.
+
+**Pre-deployment:**
+
+- `git status --short` was clean; HEAD `a436d0f` = `origin/main`.
+- `git diff origin/main..HEAD -- manifest.yml` was empty, and `manifest.yml`, `package.json` and `package-lock.json` are unchanged since `d10b329` (6.0.0).
+- The development guard (`isDevelopmentEnvironment`) is unchanged; the only adapter change passes the token count through.
+- `npm run check`: 60 files / 883 tests, typecheck and build passed.
+- `npm run forge:lint`: "No issues found". The `MAJOR_VERSION_RULE` approval needed for 6.0.0 no longer applied.
+
+**Deployment:**
+
+- `npm run forge:deploy` (development only) printed "Deployed contextguard to the development environment … [6.1.0] … eligible for the Runs on Atlassian program."
+- Forge numbered it as a minor version (6.1.0), not a patch, because code changed. It stays within major version 6.
+- No `forge install --upgrade` was needed or run, and no consent prompt appeared. `forge install list` still shows `4fa8fd7c-…` **Version 6, Up-to-date** (Jira required, Confluence).
+- Nothing was deployed to staging or production.
+
+**Method:**
+
+- Claude in Chrome on the development site, with the same passive `invokeExtension` recorder as the 6.0.0 run.
+- Logs: `forge logs --environment development --since 20m`.
+
+**Temporary data** (all removed, see Cleanup):
+
+- **Release A**, Fix Version `LLM Claims Re-verification v6.1 A` (`10045`), issues `PAY-180`–`PAY-184`:
+  - `ADR-91` (`4948000`): contradiction; `PAY-180` AC says refunds of any amount are paid automatically without manual approval.
+  - `ADR-92` (`4980775`): ambiguous retry discussion.
+  - `ADR-93` (`5079045`): 70 paragraphs, about 18,100 text characters (each paragraph about 256 characters).
+  - `ADR-95` (`5013582`): three decision paragraphs of 281–282 characters.
+  - `ADR-96` (`5079068`): trashed after collection.
+- **Release B**, Fix Version `LLM Claims Re-verification v6.1 B` (`10046`), issues `PAY-185`–`PAY-186`:
+  - `ADR-94` (`5079091`): code block and blockquote only.
+  - `ADR-97` (`5079114`): purged after collection.
+- Two releases were needed because of the 5-page collection cap.
+- `PAY-1`, `PAY-2` and `Atlas Payments v4.2` were not modified.
+
+**Runs:**
+
+1. Collect Confluence for release A: 5 pages collected, all current. `clippedProseLines` was 70 for `ADR-93` and 3 for `ADR-95`.
+2. Trash `ADR-96` at 09:46:33Z.
+3. Run 1: analyze all 5 pages.
+4. Refresh Confluence.
+5. Runs 2 and 3: analyze the 4 current pages.
+6. Release B: collect, purge `ADR-97` at 09:50:52Z, analyze.
+
+### Results, expected versus observed
+
+| Check                                  | Expected                                                                                                                       | Observed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Result   |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| 4 Contradiction (`ADR-91`, 3 runs)     | All 3 complete; each flags the conflict, `needs-review`, verbatim quotes, score impact 0; normal stop, tokens well below 4,000 | **3 of 3 `completed`** (6.0.0: 1 of 3). Each run has the decision candidate "Refunds above 500 EUR → require → manual approval by a finance reviewer" from `p:1`, related `PAY-180 contradicts @jira:PAY-180:ac` with the verbatim AC quote, tier `needs-review` (`prose-only`, `possible-conflict`), `scoreImpact: 0`. Runs 1 and 3 also flagged `p:2` ("High-value refunds carry fraud risk…") as a conflict. Runs 2 and 3 added `Status: Decided` as `advisory` (`structured-source`; justified by the tier rules, no conflict). Logs: `stop: normal`; `outputTokens` 1,173 / 1,098 / 1,211 (27–30% of the cap). The release stayed at `100 / 100`, with no deductions.                                                                                                           | **Pass** |
+| 5 Ambiguous page (`ADR-92`, 3 runs)    | Nothing advisory or corroborated without justification; any `needs-review` correctly labelled                                  | All 3 `completed` with 1–2 candidates, **all `needs-review`**: "might limit … roughly three attempts" (`low-confidence`, `prose-only`, `PAY-181 unclear`) and "Nothing has really been settled yet" (`prose-only`). The UI shows "AI candidate · Needs review · unscored" and "low model confidence; from paragraph text only". No `advisory` or `corroborated`. `stop: normal`, 1,203 / 957 / 1,031 tokens.                                                                                                                                                                                                                                                                                                                                                                         | **Pass** |
+| 7a Trashed after collection (`ADR-96`) | Refused with no model call; unavailable in normal collection; `not-evaluated` in drift                                         | Analyze: `not-evaluated` / `page-unavailable`, detail `not-current`, 1,018 ms resolver / 1,258 ms browser. The log line has **no `modelMs` and no `stop`**, so no model call. UI: "Not evaluated: … nothing was sent. (not-current)". Refresh Confluence: page state `unavailable` / `not-current`, with no page content in the response. Drift went from `5 evaluated · 0 not evaluated` to **`4 evaluated · 1 not evaluated`**: "Confluence page 5079068: Confluence page retrieval failed or target was inaccessible (not-current)". Staleness went to 4 / 1. The risk panel shows "Confluence (partial): Only 4 of 5 attempted Confluence pages were collected". The next disclosure listed "Excluded: Page 5079068: unavailable (not-current)" and "4 pages would be analyzed". | **Pass** |
+| 7b Purged after collection (`ADR-97`)  | As in 6.0.0                                                                                                                    | `not-evaluated` / `page-unavailable` (`not-found-or-inaccessible`), 732 ms resolver / 936 ms browser, no `modelMs`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | **Pass** |
+| 7c Code-only (`ADR-94`)                | As in 6.0.0                                                                                                                    | `not-evaluated` / `no-analyzable-content`, 2,531 ms resolver / 2,771 ms browser, no `modelMs`. Slower than 6.0.0's about 1 s, but still no model call; probably a cold start after switching releases.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | **Pass** |
+| 7d Clipping (`ADR-95`, 3 runs)         | Clipping disclosure; candidates `needs-review`                                                                                 | Truncation reasons `["prose-line-limit"]`. UI: "Input truncated: some paragraph lines were longer than 240 characters and were shortened." **All 11 candidates across 3 runs `needs-review`** (`input-truncated`, `prose-only`). `stop: normal`, 1,520 / 1,571 / 1,346 tokens. `ADR-93` (paragraphs about 256 characters) also disclosed `prose-budget` and `prose-line-limit`, and all its candidates were `needs-review`.                                                                                                                                                                                                                                                                                                                                                          | **Pass** |
+| 14 Latency (`ADR-93`, 3 runs)          | None cut off; all under 25 s                                                                                                   | **3 of 3 `completed`** (6.0.0: 0 of 3), `stop: normal`, see the table below. Worst case 9,348 ms resolver / 9,517 ms browser (**37%** of 25 s).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | **Pass** |
+
+**Also observed:**
+
+- **Fix 4 (UI):**
+  - Candidates are no longer red danger cards.
+  - Conflict cards have a red left border on a neutral background, and the relation line is in danger text.
+  - Consistent, unclear and no-relation cards keep the dashed border with the purple accent.
+  - Each quote shows one pair of quotation marks.
+  - The AI badge, tier label, conflict wording, "Mark reviewed" and "Dismiss as incorrect" are all present.
+- **Verbatim:** 34 candidates across all runs. Every page excerpt is in the page text (Page Properties excerpts in the sent `Key: Value` form). Every issue excerpt is in the issue's summary or AC. `rejectedClaims` was `{}` on every run.
+- **Score impact:** all 34 candidates have `scoreImpact: 0`. Release A stayed at `100 / 100` from data collected 09:48:05 through runs 2 and 3. `Atlas Payments v4.2` was `65 / 100` (−25, −5, −5) after cleanup and a full reload.
+- **Logs:** 15 `INFO` lines, all `event: semantic_claims`, no errors, 0 matches for emails, tokens, page or issue text, or keys. No browser console errors.
+
+### Latency, input size, output tokens and stop reasons
+
+| Page (run) | Input characters / segments | Resolver ms (log `ms`) | Model ms (`modelMs`) | Browser ms | `outputTokens` | `outputChars` | `stop` | Result                           |
+| ---------- | --------------------------- | ---------------------- | -------------------- | ---------- | -------------- | ------------- | ------ | -------------------------------- |
+| ADR-91 (1) | 507 / 10                    | 6,033                  | 4,873                | 6,293      | 1,173          | 1,317         | normal | completed, 2 claims              |
+| ADR-91 (2) | 507 / 10                    | 5,999                  | 4,980                | 6,252      | 1,098          | 989           | normal | completed, 2 claims              |
+| ADR-91 (3) | 507 / 10                    | 6,020                  | 4,918                | 6,234      | 1,211          | 1,475         | normal | completed, 3 claims              |
+| ADR-92 (1) | 403 / 6                     | 6,307                  | 5,322                | 6,530      | 1,203          | 963           | normal | completed, 2 claims              |
+| ADR-92 (2) | 403 / 6                     | 5,596                  | 4,619                | 5,782      | 957            | 633           | normal | completed, 1 claim               |
+| ADR-92 (3) | 403 / 6                     | 5,503                  | 4,510                | 5,645      | 1,031          | 953           | normal | completed, 2 claims              |
+| ADR-93 (1) | **12,148 / 58**             | 8,710                  | 7,586                | 8,904      | **1,907**      | 1,707         | normal | completed, 4 claims              |
+| ADR-93 (2) | 12,148 / 58                 | 7,747                  | 6,803                | 7,983      | **1,736**      | 1,537         | normal | completed, 3 claims              |
+| ADR-93 (3) | 12,148 / 58                 | **9,348**              | **8,320**            | **9,517**  | **2,120**      | 1,656         | normal | completed, 4 claims              |
+| ADR-95 (1) | 928 / 9                     | 7,035                  | 6,020                | 7,249      | 1,520          | 1,907         | normal | completed, 4 claims              |
+| ADR-95 (2) | 928 / 9                     | 7,656                  | 6,608                | 7,849      | 1,571          | 2,026         | normal | completed, 4 claims              |
+| ADR-95 (3) | 928 / 9                     | 6,058                  | 5,104                | 6,257      | 1,346          | 1,522         | normal | completed, 3 claims              |
+| ADR-96     | —                           | 1,018                  | —                    | 1,258      | —              | —             | —      | `page-unavailable` (not-current) |
+| ADR-97     | —                           | 732                    | —                    | 936        | —              | —             | —      | `page-unavailable` (not-found)   |
+| ADR-94     | —                           | 2,531                  | —                    | 2,771      | —              | —             | —      | `no-analyzable-content`          |
+
+- 12 model calls: **12 `stop: normal`, 0 `length`, 0 `other`, 0 timeouts**.
+- Output tokens ranged from 957 to 2,120. The peak is 53% of the 4,000 cap, and 2 of the 3 `ADR-93` runs went past the old 1,500 cap.
+- Resolver time minus `modelMs` is about 1 s of reads.
+
+**Root cause of the 6.0.0 cut-offs, now supported by the logs:**
+
+- `ADR-93` needs 1,736–2,120 output tokens even with the smaller `claims-prompt.v2` request, so it could never finish under the old 1,500-token cap.
+- The provider's `output_tokens` is often close to or above the number of visible output characters (for example 1,031 tokens for 953 characters, or 1,907 tokens for 1,707 characters). Compact JSON normally takes about 3–4 characters per token. So output tokens that don't appear in the returned text (for example internal reasoning or formatting) are most likely counted against `max_completion_tokens`. That explains why even a small page like `ADR-91` sometimes hit 1,500.
+- The new cap leaves about 1.9× headroom over the largest observed output.
+
+**Defects:** none found.
+
+**Limitations (unchanged or new, not defects):**
+
+- **Old results stay visible:** semantic results from a previous run stay on screen after a Confluence refresh until the next run (as in 6.0.0).
+- **Status rows extracted as claims:** the model sometimes extracts the `Status: Decided` Page Properties row as a claim, tiered `advisory` (`structured-source`). This is model quality, and the tier rules allow it.
+- **Unexplained token overhead:** output tokens exceed what the visible JSON would need. If future pages approach 4,000 tokens, the overhead (not the visible output) is the cost to investigate.
+- **Model timing:** model time scales with output tokens at roughly 250 tokens/s (`ADR-93`: 2,120 tokens in 8.3 s), consistent with the D10 estimate.
+
+**Cleanup:**
+
+- Deleted `PAY-180`–`PAY-186` (`204`; `GET` `404`) and Fix Versions `10045` and `10046` (`204`/`404`).
+- Trashed then purged `4948000`, `4980775`, `5079045`, `5013582` and `5079091` (`204`/`204`; `GET` `404`). Purged the trashed `5079068` (`204`; `404`). `5079114` was purged during check 7b (`404`).
+- No snapshots were saved this run.
+- After cleanup:
+  - PAY issues: only `PAY-1` (last updated 2026-11-05) and `PAY-2` (2026-11-12), unmodified.
+  - PAY versions: only `Atlas Payments v4.2`.
+  - `SD`: the same 4 current pages, and only the pre-existing trashed `ContextGuard Stale Verification Page`.
+  - `Atlas Payments v4.2`: `65 / 100`.
+- The browser tab used was closed.
+
+**Still open:**
+
+- **Admin-consent prompt wording:** unobserved (6.1.0 needed no consent).
+- **D8 data-handling enquiry:** `docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md` is **unsent**. The feature stays development-only, on synthetic data only, and is not enabled for production or real releases.
+- **Clipping:** headings and Page Properties values are still clipped at 160 characters without a flag.
 
 ## Phase 4 semantic claims Increment 2 — Forge LLMs adapter deployed (`6.0.0`), live-verified with defects — 2026-12-12
 

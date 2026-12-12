@@ -360,7 +360,7 @@ Files: see the commit `feat(decision,claims): add opt-in semantic claim foundati
 - Deployed 6.0.0 (major version, `core:llm`) and upgraded the installation. The CLI listed no scopes.
 - Live-verified 2026-12-12 on synthetic `PAY`/`SD` data (`IMPLEMENTATION_STATUS.md`): the safety controls held and the worst-case latency was 7.3 s, but four defects were found (§11c). Still pending: the reply to `docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md`, which is unsent.
 
-## 11c. `6.1.0` fix increment (2026-12-12, local, not deployed)
+## 11c. `6.1.0` fix increment (2026-12-12, deployed to development and re-verified)
 
 | Defect (6.0.0 live run)                                       | Fix                                                                                                                                                                                                                                                                                                                                |
 | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -369,7 +369,7 @@ Files: see the commit `feat(decision,claims): add opt-in semantic claim foundati
 | 3. Prose clipped at 240 characters without disclosure         | `structuredMetadata.clippedProseLines` records clipped lines. A sent clipped line adds the `prose-line-limit` truncation reason, so candidates are `needs-review`. The drift-facing `truncated` flag is unchanged.                                                                                                                 |
 | 4. Candidates styled as risk findings, doubled quotes         | `ul.semantic-candidate-list` replaces `.finding-list`. The danger border appears only with a `contradicts` relation. The css-reset blockquote marks are suppressed.                                                                                                                                                                |
 
-Open: the admin-consent prompt wording (unobserved) and the D8 enquiry (unsent). Checks 4, 5, 7 and 14 must be re-verified after an approved deploy.
+Deployed to `development` as 6.1.0 and re-verified on 2026-12-12: checks 4, 5, 7 and 14 all pass, with 12 of 12 model calls ending normally, at most 2,120 output tokens and a worst-case latency of 9.3 s (`IMPLEMENTATION_STATUS.md`). Open: the admin-consent prompt wording (unobserved) and the D8 enquiry (unsent).
 
 ## 12. Decisions
 
