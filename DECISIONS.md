@@ -1,5 +1,30 @@
 # Architecture and implementation decisions
 
+## 2026-12-12 — Retry a failed Teamwork Graph query once and disclose unread issues
+
+**Context:** In 5 of 7 live Rovo reports on `6.6.0`, one Teamwork Graph query failed with `OperationNotSupported` from Atlassian's service while the next one succeeded. Separately, issues beyond the 15-request limit were never queried, yet dependencies were reported as fully checked.
+
+**Decision:** Retry `graphql-error` and `upstream-error` once after 300 ms, counted in the existing limit of 15 requests. Don't retry access, sign-in, rate-limit, oversized or malformed responses. Count issues and result pages that a limit left unread, and mark the source partial. Log the query's position, the retry outcome and Atlassian's request ID.
+
+**Alternatives:** More retries or a longer pause would use up requests and time that other issues need. Raising the request limit would hide the problem without fixing it.
+
+**Consequences:** On `6.7.0`, 10 of 10 Rovo reports had complete dependencies, with 3 errors recovered. On a release with 15 or more issues, a retry can use the request another issue needed; that issue is then disclosed as unread. The panel uses the same code.
+
+## 2026-12-12 — Phase 5: one read-only Rovo action with a reply written in code (R1 to R4)
+
+**Context:** The plan listed separate context, risk and drift actions. Rovo's model chooses the action and extracts its inputs, and passes project context only when chat is opened on a Jira issue.
+
+**Decision:**
+
+- **R1:** one action, `get-release-risk-report`, because the risk report already includes drift findings.
+- **R2:** a fixed headline, "Not ready" or "Needs review", based on the findings. It never says a release is safe to ship.
+- **R3:** leave out AI claim candidates, because data handling is unconfirmed (D8).
+- **R4:** limit the agent to the development environment for now. Settle this before submission.
+
+Code writes the whole reply, and the panel's collectors and rules are reused unchanged. Inputs from the model are used only to look up names, never for access decisions or in JQL.
+
+**Consequences:** The agent and panel give the same score for the same evidence. The agent does not report conflicts found by the AI panel. Rovo is told to repeat the reply unchanged, but this can't be enforced.
+
 ## 2026-12-05 — Cap release Confluence aggregation at 5 pages and trigger explicitly
 
 **Context:** Aggregating Confluence pages referenced across a release's Jira issues could otherwise trigger unbounded Confluence reads or hit rate/latency limits if run automatically on every release load.

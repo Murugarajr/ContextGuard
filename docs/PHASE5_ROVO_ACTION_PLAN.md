@@ -1,6 +1,6 @@
 # Phase 5: Rovo release-readiness action (plan)
 
-**Status 2026-12-12:** approved with R1 to R4 as recommended. Steps 1 to 5 are done: version 6.6.0 is on development and all six live checks passed (section 7). Step 6 is open. Replaces the connection-check stub (`c9ded8a`).
+**Status 2026-12-12:** complete, apart from the R4 decision on non-development environments (section 8). Version 6.7.0 is on development, all six live checks passed (section 7), and the connection-check stub is removed from the code.
 
 ## 1. Goal
 
@@ -72,7 +72,7 @@ It never says "safe to ship". Bitbucket isn't connected, so evidence is always i
 | `manifest.yml`, `src/index.ts`                | Replace the stub action with the new one; new agent prompt   |
 | `src/backend/rovo/connectionStub.ts` and test | Remove once the new action passes live                       |
 
-The site ID comes from Forge's installation data (`installContext`), never from the payload. Its exact format is confirmed in the live checks; if it can't be read, dependencies are listed as not checked.
+The site ID comes from Forge's installation data (`installContext`), never from the payload. The live checks confirmed that it can be read; if it ever can't be read, dependencies are listed as not checked.
 
 ### Step 1 results (stub 6.5.0, `one-atlas-mynq`, 2026-12-12)
 
@@ -119,7 +119,7 @@ Confluence failed before the app was installed there and now works. Project page
 
 Two observations:
 
-- **Dependencies were partial in the last three reports.** One Teamwork Graph query per report failed with `OperationNotSupported` from Atlassian's service. The first report had no error. The cause is not known. The reply listed "some dependencies" as not checked each time.
+- **Dependencies were partial in 5 of 7 reports on 6.6.0,** because one Teamwork Graph query failed inside Atlassian's service. Version 6.7.0 retries a failed query once: 10 of 10 reports were then complete, with 3 errors recovered. The cause is not known.
 - **Follow-up questions may reuse the previous reply.** Rovo answered "What is blocking the release?" without calling the action again, although the prompt asks it to. The answer was correct, but it would miss a change made in Jira between the two questions.
 
 ## 8. Decisions

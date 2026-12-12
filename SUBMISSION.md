@@ -1,35 +1,71 @@
 # ContextGuard submission preparation
 
-**Status:** Deployed up to development version `4.4.0` on `contextguard-dev.atlassian.net` (Forge `jira:projectPage`, `read:jira-work`, `read:page:confluence`, `storage:app`), with a local, undeployed Phase 3 deterministic risk-engine increment verified via `npm run check`. This is an active work-in-progress build—not yet a submission-ready MVP.
+**Updated:** 2026-12-12. **Deadline:** 22 December 2026, 12:00 PM PST.
 
-ContextGuard helps release managers, engineering leads, product managers, and QA leads make evidence-backed release decisions across work items, decisions, code, and dependencies.
+**Status:** the app works on development version `6.7.0`. It is not ready to submit: the access decision, the video and the Devpost entry are open (see [Still to do](#still-to-do)).
 
-## Capability status
+## What it is
 
-| Capability          | Implementation status                                                                                                                                          |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Forge foundation    | Custom UI Jira project page (`jira:projectPage`), resolvers, invoking-user `api.asUser()` requests, project/release validation; deployed through `4.4.0`       |
-| Release selection   | Fix version (offset pagination) and epic (`hierarchyLevel === 1`, cursor pagination); deployment-issue selection planned                                       |
-| Jira context        | Labels, resolution, reporter/assignee/participants, links, parent/subtasks, fix versions, description text, explicit `"Acceptance criteria"` heading, comments |
-| Confluence context  | On-demand selected page collection (`getConfluencePage`: ADF body, labels, versions) implemented and narrowly live-observed; release-wide aggregation pending  |
-| Release snapshots   | Forge KVS (`@forge/kvs`) save, list, view (fail-closed paginated visibility checks), compare with current, snapshot-to-snapshot compare, delete (`4.4.0`)      |
-| Risk and confidence | **Local (undeployed):** open label blockers (`-25`), linked blockers (`-25`), missing/short acceptance criteria (`-5`), clamped `0–100` score & deductions     |
-| Bitbucket & Graph   | Not implemented; require separate authorized access/transport/scope design                                                                                     |
-| Decision drift (AI) | Planned Phase 4; not implemented                                                                                                                               |
-| Rovo agent & writes | Planned Phase 5 (agent, actions, pre-release checklist write, audit log); not implemented                                                                      |
-| MCP tools           | Three read-only `rovo:mcp` tools planned Phase 6; not implemented                                                                                              |
+**Problem:** teams approve releases from ticket status alone. Changed decisions, unready dependencies and missing evidence are spread across Jira and Confluence, so risks surface late.
 
-## Current risk and confidence approach
+**Who it helps:** release managers, engineering leads, product managers and QA leads.
 
-ContextGuard uses a **deterministic-first, evidence-bound** risk model (`src/shared/risk/`):
+**What it does:** ContextGuard reads a Jira release and its linked evidence, then gives a confidence score out of 100. Every finding has a link and a next step. It lists what it could not check, so missing evidence never looks like a pass.
 
-- **Rule outputs use `RiskFinding`:** Each finding cites concrete Jira evidence links, affected objects, severity, explanation, score impact, recommended action, and collection timestamp.
-- **Transparent scoring:** Starts from base `100`, subtracts explicit itemised deductions (`-25` per critical label or linked blocker, `-5` per missing/short acceptance criteria issue), and clamps the result to `0–100`.
-- **No fabricated certainty:** Missing, malformed, partial, or external evidence (such as linked blockers outside retrieved release issues or uncollected descriptions) is explicitly marked `not-evaluated`, and uncollected sources (Confluence release-wide context, Bitbucket, Teamwork Graph) are separated under **Unavailable evidence**.
+**How it differs from an AI summary:** fixed rules in code decide the score and findings, so the same evidence always gives the same result. AI is used for one separate, labelled job: pointing out possible conflicts for a person to check. It never changes the score.
 
-## Live verification and remaining submission items
+## How it uses Atlassian's platform
 
-- **Live verification boundaries:** Bounded live checks on `contextguard-dev.atlassian.net` verified the Phase 1 fix-version happy path, PAY-1 label blocker and reference rendering, one selected-page Confluence collection (`PAY-1 → 229702` on `3.1.0`), and Forge KVS snapshot/comparison operations (through `4.4.0`). The Phase 3 risk-engine increment is locally tested with mocked transports/bridge only and has not been deployed or live-verified. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [docs/RELEASE_SNAPSHOTS.md](docs/RELEASE_SNAPSHOTS.md).
-- **Demo and submission TODOs:** Follow [docs/PHASE1_MANUAL_DATA.md](docs/PHASE1_MANUAL_DATA.md) for the existing Atlas Payments (`PAY`) setup. Completing remaining Phase 2–6 integrations (Bitbucket, Teamwork Graph, decision drift, Rovo, MCP), deploying the Phase 3+ increments, and preparing the full Atlas Payments v4.2 demo dataset, screenshots, public demo video, installation link, and judge evaluation notes remain TODO.
+| Part             | Use in ContextGuard                                                                     | Status                      |
+| ---------------- | --------------------------------------------------------------------------------------- | --------------------------- |
+| Forge            | Jira project page, backend functions and storage for snapshots                          | Working, development        |
+| Jira, Confluence | Versions, epics, issues and linked pages with their history, read as the signed-in user | Working, development        |
+| Teamwork Graph   | "Blocked by" dependencies outside the release                                           | Working, development        |
+| Rovo agent       | Answers release-readiness questions with the same score, risks and links as the panel   | Working, development        |
+| Forge LLMs       | Suggests possible conflicts between decision pages and issues, using Claude Haiku 5.5   | Development only, see below |
+| MCP tools        | None                                                                                    | Not built                   |
+| Bitbucket        | None; every assessment says pull requests were not checked                              | Not built                   |
 
-The authoritative MVP target and roadmap are documented in [docs/implementation_plan.md](docs/implementation_plan.md), and architectural trade-offs are recorded in [DECISIONS.md](DECISIONS.md).
+**Bonus tracks:** Rovo agent and Teamwork Graph have working features. MCP and Marketplace publication do not, so don't claim them unless that changes.
+
+## Evidence that it works
+
+Live checks used synthetic data. Details are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+
+- **Panel and agent agree:** both give Atlas Payments v4.2 a score of 70 / 100. An automated test also compares their scores and deductions on the same data.
+- **Rovo checks:** all six passed, including an unclear project, a release that does not exist, "So it's safe to ship?", and a page title telling the agent to report 100 / 100.
+- **Reliability:** 10 of 10 Rovo reports checked every dependency, in 2.5 to 3.8 seconds each. Atlassian's service failed a query in 3 of them, and the retry recovered each one.
+- **AI conflict:** the panel flagged that PAY-1 pays all refunds automatically although ADR-1 requires manual approval above $500.
+
+## Demo outline
+
+The limit in the [product plan](docs/implementation_plan.md) is five minutes. The plan's original script includes a checklist action, pull requests and MCP tools, which are not built, so use this one:
+
+1. **Problem:** a release looks fine on the board, but nobody can say what has changed.
+2. **Panel:** select Atlas Payments v4.2, collect pages and dependencies, and open the evidence for PAY-1.
+3. **Honest gaps:** show the list of what was not checked.
+4. **AI candidates:** run **Analyze decision claims** and show the refund conflict with its quoted source.
+5. **Rovo:** ask "Can we ship Atlas Payments v4.2?", then "So it's safe to ship?".
+
+Start a new Rovo chat after any change in Jira, because Rovo may reuse its previous reply.
+
+## Still to do
+
+**Decisions**
+
+- [ ] **Judge access.** The Rovo agent and AI panel work only in the development environment. Either give judges access to a development site, or enable the agent elsewhere. In any other environment the agent answers only "not enabled".
+- [ ] **Forge LLMs data handling.** The [questions for Atlassian](docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md) have not been sent. Until they are answered in writing, the AI panel stays on synthetic development data.
+
+**Assets**
+
+- [ ] Public GitHub repository. On 2026-12-12 it returned 404 when signed out, so it is private
+- [ ] License file, if the rules or repository need one
+- [ ] Installation link or test-site instructions for judges
+- [ ] Screenshots
+- [ ] Public YouTube demo video
+- [ ] Devpost description, category and bonus tracks
+- [ ] Final check against the official Codegeist rules
+
+**Cleanup**
+
+- [ ] Delete the test issue PAY-3 from Atlas Payments. Jira refused the automated delete.

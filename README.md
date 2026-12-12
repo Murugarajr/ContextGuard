@@ -1,98 +1,107 @@
 # ContextGuard
 
-ContextGuard helps engineering and delivery teams answer: **Can we release safely, and has anything changed since we agreed to build it?** Work status alone misses changing decisions, dependencies, and missing evidence. ContextGuard connects release evidence into an explainable, evidence-bound release-confidence view for Jira.
+ContextGuard helps engineering and delivery teams answer: **Can we release safely, and has anything changed since we agreed to build it?** Work status alone misses changed decisions, unready dependencies and missing evidence. ContextGuard reads a Jira release and its linked evidence, then gives an explained confidence score with a link behind every finding.
+
+It is an Atlassian Forge app with two ways in:
+
+- **A Jira project page** with the score, findings, evidence, snapshots and an optional AI panel.
+- **A Rovo agent** that answers "Can we ship Atlas Payments v4.2?" with the same score and rules.
 
 ## Current status
 
-- **Deployed development build (`4.4.0`, installed on `contextguard-dev.atlassian.net`):** Forge major `4` (`Up-to-date`), Jira Required / Confluence Optional, scopes `read:jira-work`, `read:page:confluence`, and `storage:app`. Live checks through `4.4.0` covered the fix-version happy path, PAY-1 label blocker & description reference rendering, single-page Confluence collection (`PAY-1 → 229702`), and Forge KVS release snapshots & comparisons (including a 100-issue scale test under Jira's post-migration warning; see [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [docs/RELEASE_SNAPSHOTS.md](docs/RELEASE_SNAPSHOTS.md)).
-- **Current local increment (on top of `4.4.0`, not yet deployed or live-verified):** Phase 3 deterministic Jira risk engine—linked-blocker evaluation, missing/short acceptance criteria rule, multi-rule `RiskFinding` orchestration, clamped `0–100` confidence scoring with itemised deductions, and `ConfidenceHeader` / `RiskCard` UI integration—verified locally with mocked unit and UI tests.
+Development version **6.7.0** is installed on two development sites, for Jira and Confluence. There is no production deployment or Marketplace listing. The live checks behind each feature are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
-## Implemented vs. planned features
+## What it checks
 
-### Implemented
+Every release starts at 100 points. Deductions are fixed in code, itemised, and limited to a score of 0 to 100. No AI model affects the score.
 
-- **Phase 1 — Forge foundation:**
-  - Forge Custom UI Jira project page (`jira:projectPage`, React 18 + TypeScript).
-  - Project-scoped fix-version (offset pagination) and epic (`hierarchyLevel === 1`, cursor pagination) release selector.
-  - Paginated release issue table showing issue key, summary, status, and owner, with Jira issue navigation and loading, empty, error, permission-denied, and refresh states.
-  - Invoking-user Jira REST API v3 reads (`api.asUser()`), Forge-context project derivation, `BROWSE_PROJECTS` permission checks, release-project membership validation, numeric ID validation, and safe errors.
-- **Phase 2 — Context collection & persistence (Jira, on-demand Confluence, and Forge KVS snapshots):**
-  - **Extended Jira context:** labels, resolution, reporter, assignee, participants, explicit issue links (preserving direction/type), parent/subtasks, fix versions, bounded plain description text, explicit `"Acceptance criteria"` ADF heading extraction, and bounded comment previews with explicit `available`, `partial`, and `unavailable` states.
-  - **Jira description references:** extracts supported same-site Confluence page hyperlinks (`link` marks and `inlineCard` nodes; bounds: 1,000 elements, depth 24, 200 occurrences) with literal `references` provenance and unverified-target disclaimers.
-  - **On-demand selected Confluence page (`getConfluencePage`):** revalidates project/release/issue/reference and trusted Jira site origin (`GET /rest/api/3/serverInfo`), inspects runtime installation contexts, and fetches page ADF text, labels, and version history via `api.asUser().requestConfluence`.
-  - **Shared `ReleaseContext` & grouped `ContextMap`:** normalizes collected Jira data into `ReleaseContext` and renders a grouped context map (Confluence remains `not-requested` at the release-wide grouped view; Bitbucket and Teamwork Graph are explicitly marked unavailable).
-  - **Forge KVS release snapshots (`@forge/kvs`, `storage:app`):** explicit `Save snapshot`, `Show saved snapshots`, `View` (with fail-closed paginated ID-only visibility checks), `Compare with current`, `Compare with another snapshot`, `Delete`, and storage-expiry validation (`confirmed` / `missing` / `mismatch`). Snapshots expire after 90 days (max 10 per release, 100 issues, 200 KiB) and never store personal data, descriptions, comments, or Confluence content.
-- **Phase 3 — Deterministic Jira risk engine (implemented locally; undeployed):**
-  - **Open release blockers (`src/shared/risk/openBlockers.ts`):** detects issues with exact `release-blocker` label and explicitly `null` Jira resolution (`-25`), plus `evaluateOpenBlockersDetailed` for explicit `is blocked by` (inward) and `blocks` (outward) links when blocking targets are present in collected release issues (`-25`). External, missing-status, missing-resolution, unavailable, or partial link evidence stays `not-evaluated`.
-  - **Missing/short acceptance criteria (`src/shared/risk/missingAcceptanceCriteria.ts`):** evaluates `jiraContext.acceptanceCriteria` (`-5` when absent from description, empty, placeholder text, or `< 20` normalized characters); unavailable/malformed/partial descriptions stay `not-evaluated`.
-  - **Multi-rule engine & confidence scoring (`src/shared/risk/engine.ts`, `src/shared/risk/scoring.ts`):** runs active rules over `ReleaseContext` using `RiskFinding`, calculates `100 - totalDeductions` clamped to `0–100` with itemised deductions, and separates confirmed findings, not-evaluated items, and unavailable sources in [ConfidenceHeader.tsx](src/frontend/components/ConfidenceHeader.tsx), [RiskCard.tsx](src/frontend/components/RiskCard.tsx), and [BlockerFindings.tsx](src/frontend/components/BlockerFindings.tsx).
+| Finding                                                                                        | Points |
+| ---------------------------------------------------------------------------------------------- | ------ |
+| Unresolved release blocker: the `release-blocker` label, or a blocking link inside the release | −25    |
+| A dependency outside the release that isn't done                                               | −20    |
+| A linked decision or requirement page marked superseded, deprecated or rejected                | −15    |
+| A linked decision or requirement page changed after work began                                 | −10    |
+| Missing or very short acceptance criteria                                                      | −5     |
+| A stale requirement page: not changed for 90 days, or changed after a linked issue was done    | −5     |
+| Completed work that still has an unready dependency (shown, not scored again)                  | 0      |
 
-### Planned / not implemented
+Evidence that is missing, denied, failed or over a limit is listed as **not evaluated**. It never counts as a pass.
 
-- **Phase 2 remaining collectors & orchestration:**
-  - Release-wide Confluence page aggregation (`ReleaseContext.sources.confluence`) and decision/requirement classification.
-  - **Bitbucket** integration (`bitbucket.collector.ts`) — not implemented; requires separate workspace/repository authentication and transport design (see [docs/PHASE2_ACCESS_PROPOSAL.md](docs/PHASE2_ACCESS_PROPOSAL.md)).
-  - **Teamwork Graph** integration (`teamworkGraph.collector.ts`) — not implemented; requires separate scope and tenant availability verification.
-  - Deployment-issue release selection and recently viewed releases.
-- **Phase 3 remaining rules:** `unreviewedPullRequests`, `dependencyReadiness`, and `staleRequirements` (dependent on Bitbucket, Teamwork Graph, and release-wide Confluence context), plus live verification on `contextguard-dev.atlassian.net`.
-- **Phase 4:** Deterministic decision drift is implemented and live-verified (development `5.8.0`). The opt-in semantic claim foundation (`src/shared/semantic/`, `src/backend/ai/`, `SemanticClaimCandidates`) is deployed to `development` as `6.0.0` using Atlassian-hosted Forge LLMs (`claude-haiku-5-5`). It is **development-only** (synthetic test data) until Atlassian confirms data handling in writing, and live verification is pending (see [docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md](docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md)).
-- **Phase 5:** Rovo agent (`rovo:agent`), Rovo actions (`rovo:action`), safe pre-release checklist writes, and audit log.
-- **Phase 6:** Read-only MCP tools (`rovo:mcp`).
-- **Phases 7–8:** Remaining UI polish (`DecisionDriftPanel`, `ActionBar`, Rovo chat entry) and final hackathon demo/submission artifacts.
+## Features
+
+- **Release selection:** fix versions and epics in the current Jira project.
+- **Confluence evidence:** collects up to 5 pages linked from the release's issue descriptions, with their version history.
+- **Dependencies:** finds "blocked by" issues outside the release through Teamwork Graph, up to 10. A failed query is retried once.
+- **Decision drift:** finds superseded decisions and pages changed after work started, using fixed rules. It does not compare meaning.
+- **AI claim candidates (development only):** on request, Claude Haiku 5.5 through Forge LLMs extracts decisions and requirements from the collected pages and flags possible conflicts with linked issues. Each candidate must quote its source word for word, is labelled as AI-generated, and never changes the score.
+- **Release snapshots:** save, view, compare and delete copies of a release's issue list. They expire after 90 days.
+- **Rovo agent:** reports the score, the top five risks, links and what was not checked. It asks when the project or release is unclear, and never says a release is safe to ship.
+
+**Not built:** Bitbucket pull-request checks, MCP tools, and any writing to Jira or Confluence, such as creating a checklist.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A[Jira project page / React Custom UI] -->|Forge bridge invoke| B[Forge resolvers]
-    B --> C[Input, project & release-scope validation]
-    C --> D[Jira collector / On-demand Confluence collector]
-    C --> G[ReleaseSnapshotService]
-    D -->|api.asUser| E[Jira REST API v3 & Confluence REST API v2]
-    G -->|@forge/kvs| H[Forge Key-Value Storage]
-    E --> F[Normalized ReleaseContext & Snapshots]
-    F --> I[Phase 3 pure deterministic risk engine & scoring]
-    I --> A
+    U[Jira project page] -->|Forge bridge| R[Resolvers]
+    V[Rovo agent] -->|get-release-risk-report| P[Match project and release]
+    R --> C[Collectors, as the signed-in user]
+    P --> C
+    C --> J[Jira REST API]
+    C --> F[Confluence REST API]
+    C --> T[Teamwork Graph API]
+    C --> X[Release context]
+    X --> E[Fixed risk and drift rules, score]
+    E --> U
+    E --> V
+    R --> K[(Forge storage: snapshots)]
+    R -->|on request, development only| L[Forge LLMs: claim candidates]
+    L --> U
 ```
 
-The Phase 3 risk engine runs purely and deterministically in TypeScript (`src/shared/risk/`) over collected `ReleaseContext` without additional API calls, LLM inference, or unverified heuristics.
+The panel and the agent share the collectors, rules and scoring. Code writes the agent's full reply; the agent is instructed to repeat it unchanged.
 
 ## Local setup
 
-Use Node.js `24.22.1+` on the 24.x line (or `22.23.4+` per `engines` in [package.json](package.json)) with npm. Forge CLI `15.0.0` is installed locally, and Node.js `24.22.2` is available through nvm. Run `nvm use 24` before activating `.venv` if using nvm.
+Use Node.js `24.22.1+` on the 24.x line (or `22.23.4+` per `engines` in [package.json](package.json)) with npm. The Forge CLI is a local development dependency; no global packages are needed.
 
 ```sh
-cd /Users/ohm/Documents/projects/sbox/ContextGuard
-source .venv/bin/activate
 npm ci
 npm run check
-```
-
-`.venv` is the local Python environment if Python tooling is used; this Forge app uses npm packages local to this directory and requires no Python packages. Do not install application packages globally.
-
-```sh
 npm run dev
 ```
 
 The local Vite server serves the UI at `127.0.0.1`, but Forge bridge resolvers require an installed app in Jira. Opening Vite directly does not provide a live Jira session. Automated tests use explicit fixtures and mocks; the runtime never falls back to invented demo data.
 
-## Configuration and installation
+## Installation
 
-No application secrets or `.env` values are required. Authentication belongs in the Forge CLI. Never put an API token in frontend code, `VITE_*` variables, a committed file, or chat.
+No application secrets or `.env` values are needed. Sign in with the Forge CLI, and never put an API token in the code, a committed file or chat.
 
-[manifest.yml](manifest.yml) declares ContextGuard's registered app ID (`ec18e41f-f0a3-47ca-82c7-2c149df539f0`) in the **ContextGuard Development** Developer Space. Registration is complete; do not repeat it for this app. ContextGuard has its own local Git repository on `main`.
+```sh
+npx forge login
+npm run forge:deploy    # Builds and deploys to the development environment
+npm run forge:install   # Installs on contextguard-dev.atlassian.net
+```
 
-The development installation target is **contextguard-dev.atlassian.net** (`development` environment). Current Forge installation metadata verifies **Jira (Required), Confluence**, **major 4 (Latest), Up-to-date**. `npm run forge:deploy` builds and deploys to `development`, and `npm run forge:install` targets `contextguard-dev.atlassian.net` (`development`). See [docs/DEVELOPMENT_SITE.md](docs/DEVELOPMENT_SITE.md) and [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for deployment/installation receipts and live verification boundaries.
+[manifest.yml](manifest.yml) contains this project's registered app ID. To deploy your own copy, run `npx forge register` first, then `npx forge install` with your own site. Install for Jira, then for Confluence if you want page checks and the agent in Confluence.
 
-## API and permission notes
+In Jira, open a software project and choose **ContextGuard** in the project navigation. In Rovo, choose the **ContextGuard** agent.
 
-- **Manifest scopes:** `read:jira-work`, `read:page:confluence`, and `storage:app` (`jira.required: true`, `confluence.required: false`).
-- **Invoking-user access:** Jira and Confluence API calls run on the backend via `api.asUser()`; Jira/Confluence permissions and issue security remain enforced by Atlassian.
-- **Validation & boundaries:** The resolver derives the project from Forge's backend invocation context, checks Browse Projects permission, validates that the selected version/epic belongs to the project, validates numeric IDs before JQL interpolation, and rejects arbitrary URLs or user-provided JQL.
-- **Jira search & bounds:** Uses `POST /rest/api/3/search/jql` (`nextPageToken`) and offset pagination for versions; inspects at most 100 items per returned list, 20,000 characters, 1,000 ADF elements, and depth 24 (comment text shares a 20,000-character budget per issue). Only the first explicit ADF `"Acceptance criteria"` heading is inspected; custom fields are not queried.
-- **Confluence selected-page bounds:** `getConfluencePage` derives the trusted site origin from `GET /rest/api/3/serverInfo` `baseUrl`, checks runtime installation contexts, and uses only the three approved page/labels/versions GET routes (max 5 Confluence GETs per operation). See [docs/CONFLUENCE_SELECTED_PAGE.md](docs/CONFLUENCE_SELECTED_PAGE.md).
-- **Snapshot privacy & bounds:** Snapshots store only non-PII Jira issue fields (ID, key, summary, status, status category, type, labels, resolution, relative `/browse/KEY` link, collection timestamp) in `@forge/kvs` with a 90-day TTL, 200 KiB value limit, and fail-closed paginated ID-only visibility checks on read/compare. See [docs/RELEASE_SNAPSHOTS.md](docs/RELEASE_SNAPSHOTS.md).
-- **No Jira/Confluence writes:** ContextGuard currently performs no Jira or Confluence mutations.
+## Permissions and privacy
+
+| Scope                   | Used for                                       |
+| ----------------------- | ---------------------------------------------- |
+| `read:jira-work`        | Projects, versions and issues                  |
+| `read:page:confluence`  | Linked pages, their labels and version history |
+| `read:graph:issue:jira` | Blocking dependencies through Teamwork Graph   |
+| `storage:app`           | Saved snapshots                                |
+
+- **The user's own access:** all Jira, Confluence and Teamwork Graph reads run as the signed-in user, so Atlassian applies that person's permissions.
+- **Read only:** ContextGuard never changes Jira or Confluence.
+- **Untrusted input:** project and release names from Rovo are only used for lookup, never for access decisions. Page and issue titles are cleaned before they reach the agent.
+- **Snapshots:** hold issue fields only. They leave out people, descriptions, comments and page content.
+- **Logs:** hold fixed codes, counts and timings, plus Atlassian's request IDs for errors.
+- **AI panel:** sends text from collected pages and linked issues to Forge LLMs, after removing secrets, email addresses and account IDs it recognises. It is switched off in code outside development until Atlassian confirms data handling in writing, and is used only with synthetic data.
 
 ## Tests and validation
 
@@ -106,16 +115,30 @@ npm run build         # Typecheck + Vite production build -> static/frontend/bui
 npm run forge:lint    # Forge manifest / API scope checks (CLI auth required)
 ```
 
-Tests validate behavior using mocked Jira/Confluence/KVS transports and a mocked Forge bridge; they do not prove live deployed behavior. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [docs/DEVELOPMENT_SITE.md](docs/DEVELOPMENT_SITE.md) for actual live checks and remaining open gaps.
+Tests validate behavior using mocked Jira/Confluence/KVS transports and a mocked Forge bridge; they do not prove live deployed behavior. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the live checks and remaining gaps.
 
-## Demo instructions
+## Demo
 
-The baseline dataset exists on `contextguard-dev.atlassian.net`: fix version **Atlas Payments v4.2** (ID `10000`), **PAY-1**, and **PAY-2** (with PAY-1 referencing Confluence page `229702`). Do not recreate or edit it unless separately approved. The [manual Phase 1 data guide](docs/PHASE1_MANUAL_DATA.md) records the original setup; the full multi-source demo is scheduled for later phases.
+1. Open **Atlas Payments** (`PAY`), choose **ContextGuard**, and select **Atlas Payments v4.2**.
+2. Use **Collect referenced Confluence pages** and **Collect dependency readiness**. The score is **70 / 100**: −25 for the blocker PAY-1 and −5 for missing acceptance criteria on PAY-2.
+3. Use **Analyze decision claims**. The AI panel flags that PAY-1 pays all refunds automatically, while the linked decision **ADR-1: Refund approval policy** requires manual approval above $500.
+4. In Rovo, choose **ContextGuard** and ask "Can we ship Atlas Payments v4.2?" to get the same score.
 
-## Known limitations and roadmap
+This data is on the second development site and is synthetic. The agent does not report the AI finding in step 3.
 
-- **Live verification gaps:** While `4.4.0` snapshots/comparisons, single-page Confluence collection (`PAY-1 → 229702`), and Phase 1 fix-version happy paths have bounded live checks, epic retrieval, permission-denied/error branches, restricted-issue snapshot filtering, storage-expiry flag live checks, and the local Phase 3 risk-engine increment remain unverified live.
-- **Context & risk scope:** Only visible issues retrieved in the current project (plus an epic's immediate children) are evaluated; cross-project children, recursive subtasks, Confluence release-wide aggregation, Bitbucket PRs, Teamwork Graph dependencies, and LLM decision drift are not yet implemented.
-- **Roadmap:** Complete remaining Phase 2/3 sources and rules (Confluence aggregation + `staleRequirements`, Bitbucket + `unreviewedPullRequests`, Teamwork Graph + `dependencyReadiness`), followed by Phase 4 (decision-drift engine), Phase 5 (Rovo agent/actions + checklist write), Phase 6 (MCP tools), and Phases 7–8 (UI polish and submission readiness).
+## Known limitations
 
-Authoritative product requirements: [implementation plan](docs/implementation_plan.md) and [implementation prompt](docs/codex_implementation_prompt.md). Trade-offs and resolutions are recorded in [DECISIONS.md](DECISIONS.md).
+- **Coverage:** up to 100 issues, 5 Confluence pages, 10 dependencies and 15 Teamwork Graph requests per check. Only pages linked from issue descriptions are found.
+- **Bitbucket is not connected,** so every assessment is partial and says so.
+- **Teamwork Graph errors:** Atlassian's service sometimes fails a query. In 10 live Rovo reports, 3 had an error and all 3 recovered on retry. If the retry also fails, the reply says some dependencies were not checked.
+- **Rovo follow-ups:** Rovo may answer a follow-up from its previous reply. Start a new chat after changing something in Jira.
+- **Rovo agent:** works with fix versions, not epics, and only in the development environment.
+
+## More documentation
+
+- [Implementation status and live checks](IMPLEMENTATION_STATUS.md)
+- [Decisions and trade-offs](DECISIONS.md)
+- [Original product plan](docs/implementation_plan.md)
+- [Rovo action plan and results](docs/PHASE5_ROVO_ACTION_PLAN.md)
+- [AI claims plan](docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md)
+- [Release snapshots](docs/RELEASE_SNAPSHOTS.md)

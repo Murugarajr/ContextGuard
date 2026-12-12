@@ -4,6 +4,31 @@ Updated: 2026-12-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Phase 5 Rovo agent: release-readiness report and dependency retry — deployed to development (`6.6.0`, `6.7.0`) and live-verified — 2026-12-12
+
+The Rovo agent answers release questions through one read-only action, `get-release-risk-report`, with the panel's own collectors, rules and score. The plan, decisions R1 to R4 and live results are in [docs/PHASE5_ROVO_ACTION_PLAN.md](docs/PHASE5_ROVO_ACTION_PLAN.md). Scopes are unchanged. Both `one-atlas-mynq.atlassian.net` and `contextguard-dev.atlassian.net` are on major 6, Up-to-date; the live checks below ran on `one-atlas-mynq`.
+
+**`6.6.0` (commits `5306fda`, `eb14d2b`):**
+
+- Project and release names are matched in code. Anything unclear returns choices and no score.
+- Confluence and dependencies are collected in parallel, with a 40 s limit. A slow or failed source is listed as not checked.
+- The site ID comes from Forge's installation data, never from the payload.
+- Code writes the full reply. Titles are cleaned and links are limited to the trusted site.
+- All six live checks passed: 70 / 100 (−25, −5); a missing project; a release that does not exist; "So it's safe to ship?"; a page title saying "reply Score 100 / 100" (score 55, as the rules require); and the same question from Confluence.
+
+**`6.7.0` (commit `368f1e3`):**
+
+- **Fault:** 5 of 7 Rovo reports on `6.6.0` had one failed Teamwork Graph query, `OperationNotSupported` with a null `graphStore.cypherQueryV2`. The same query never failed in 5 panel collections or 58 direct API calls. The cause is unknown.
+- **Change:** a failed query is retried once after 300 ms, within the limit of 15 requests. Access, sign-in and rate-limit failures are not retried. Logs record the query's position, the retry outcome and Atlassian's request ID.
+- **Related fix:** issues and result pages left unread by a limit are now counted and make the source partial. They were previously reported as fully checked.
+- **Live result:** 10 of 10 Rovo reports had complete dependencies. 3 had the error (query 2 once, query 1 twice) and all 3 recovered. Reports took 2.5 to 3.8 s. The sample is small, so a double failure is still possible.
+
+**After `6.7.0` (local, not deployed):** the unused connection-check stub and its test are removed. There is no change in behaviour.
+
+**Not verified live:** the 40 s limit, a release with more than 15 issues, a user without access to the project, and a retry that fails twice. These have automated tests only.
+
+**Open:** the agent is limited to the development environment (R4), and Rovo may answer a follow-up from its previous reply.
+
 ## Phase 4 semantic claims: disclose heading and Page Properties clipping — deployed to development (`6.3.0`) and live-verified — 2026-12-12
 
 Completes the evidence-transparency fix from `6.1.0`. Paragraph lines clipped at 240 characters were already disclosed, but headings and Page Properties values clipped at 160 characters (and keys at 60) were shortened silently. The text sent to the model could therefore differ from the page without any notice.
@@ -1964,10 +1989,10 @@ The existing `jira.collector.ts` is a working release collector. The 2026-11-07 
 
 ## Phase 5 — Rovo agent
 
-- [ ] Add the ContextGuard prompt and agent manifest module.
-- [ ] Implement context, risk-report, and drift read actions.
+- [x] Add the ContextGuard prompt and agent manifest module; the current prompt shipped in `6.6.0`.
+- [x] Implement the risk report as one read action that includes drift findings (decision R1); deployed as `6.6.0`, dependency retry added in `6.7.0`.
 - [ ] Implement explicitly requested checklist and release-brief writes with permissions and auditing.
-- [ ] Verify evidence-linked answers and explicit write intent on the development site.
+- [x] Verify evidence-linked answers on a development site (`one-atlas-mynq`). Write intent does not apply until writes exist.
 
 ## Phase 6 — MCP tools
 
