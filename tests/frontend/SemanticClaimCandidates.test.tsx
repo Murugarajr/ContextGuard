@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -78,7 +80,7 @@ function completed(claims?: unknown[]): PageClaimResult {
     pageTitle: 'ADR-7 Refund settlement',
     pageUrl: '/wiki/pages/viewpage.action?pageId=123',
     analyzedAt: collectedAt,
-    promptVersion: 'claims-prompt.v1',
+    promptVersion: 'claims-prompt.v2',
     modelLabel: 'Fake test model',
     input: sent.disclosure,
     claims: validated.claims.map((claim) => tierClaim(claim, sent)),
@@ -89,7 +91,7 @@ const ok = (data: unknown) => ({ ok: true, data });
 const configuredStatus = ok({
   state: 'configured',
   modelLabel: 'Fake test model',
-  promptVersion: 'claims-prompt.v1',
+  promptVersion: 'claims-prompt.v2',
 });
 
 function renderPanel(
@@ -126,7 +128,7 @@ describe('SemanticClaimCandidates', () => {
 
   it('discloses the exact scope and fails closed when no model is configured', async () => {
     mockedInvoke.mockResolvedValueOnce(
-      ok({ state: 'not-configured', promptVersion: 'claims-prompt.v1' }),
+      ok({ state: 'not-configured', promptVersion: 'claims-prompt.v2' }),
     );
     const { panel } = renderPanel();
     expect(mockedInvoke).not.toHaveBeenCalled();
@@ -146,6 +148,85 @@ describe('SemanticClaimCandidates', () => {
     );
     expect(callsTo('getClaimAnalysisStatus')).toHaveLength(1);
     expect(callsTo('analyzeDecisionClaims')).toHaveLength(0);
+  });
+
+  it('styles candidates apart from risk findings, reserving danger for a contradiction', async () => {
+    const base = JSON.parse(validReply(input())).claims[0] as Record<string, unknown>;
+    const consistent = {
+      ...base,
+      id: 'c2',
+      subject: 'Settlement',
+      predicate: 'runs through',
+      object: 'the batch processor',
+      constraint: null,
+      evidenceExcerpt: 'through the batch processor',
+      relations: [
+        {
+          issueKey: 'PAY-11',
+          relation: 'consistent',
+          issueLocation: 'jira:PAY-11:ac',
+          issueExcerpt: 'Refunds must be instant',
+          rationale: 'Both describe the refund path.',
+        },
+      ],
+    };
+    mockedInvoke
+      .mockResolvedValueOnce(configuredStatus)
+      .mockResolvedValueOnce(ok(completed([base, consistent])));
+    const { panel } = renderPanel();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Analyze decision claims' }));
+    await userEvent.click(
+      await within(panel).findByRole('button', { name: 'Send 1 page for analysis' }),
+    );
+    const conflict = await within(panel).findByRole('listitem', {
+      name: /Claim candidate: Refunds/,
+    });
+    const agreeing = within(panel).getByRole('listitem', { name: /Claim candidate: Settlement/ });
+    expect(panel.querySelector('.finding-list')).toBeNull();
+    expect(conflict.parentElement!.className).toBe('semantic-candidate-list');
+    expect(conflict.getAttribute('data-conflict')).toBe('true');
+    expect(agreeing.hasAttribute('data-conflict')).toBe(false);
+    // Kept: AI badge, tier, verbatim quote, conflict flag and session-only review actions.
+    expect(within(agreeing).getByText(/AI candidate/)).toBeTruthy();
+    expect(within(agreeing).getByText(/· unscored/)).toBeTruthy();
+    expect(within(agreeing).getByText(/Appears consistent/)).toBeTruthy();
+    expect(within(conflict).getByText(/Possible conflict, needs review/)).toBeTruthy();
+    expect(within(agreeing).getAllByRole('button').length).toBeGreaterThan(1);
+    // Exactly one pair of quotation marks, supplied by the component.
+    expect(conflict.querySelector('blockquote')!.textContent).toBe(
+      '“Refunds settle within 5 business days”',
+    );
+  });
+
+  it('discloses paragraph lines shortened at collection', async () => {
+    const result = completed();
+    if (result.state !== 'completed') throw new Error('fixture');
+    result.input = { ...result.input, truncated: true, truncationReasons: ['prose-line-limit'] };
+    mockedInvoke.mockResolvedValueOnce(configuredStatus).mockResolvedValueOnce(ok(result));
+    const { panel } = renderPanel();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Analyze decision claims' }));
+    await userEvent.click(
+      await within(panel).findByRole('button', { name: 'Send 1 page for analysis' }),
+    );
+    expect(
+      await within(panel).findByText(
+        /Input truncated: some paragraph lines were longer than 240 characters and were shortened\./,
+      ),
+    ).toBeTruthy();
+  });
+
+  it('suppresses the css-reset blockquote marks and keeps candidates off the danger list style', () => {
+    const css = readFileSync(
+      resolve(__dirname, '../../src/frontend/styles/global.css'),
+      'utf8',
+    ).replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(
+      /\.semantic-quote::before,\s*\.semantic-quote::after\s*\{\s*content:\s*none;\s*\}/,
+    );
+    expect(css).toMatch(/\.semantic-card\[data-conflict='true'\]\s*\{[^}]*--ds-border-danger/);
+    const card = /\.semantic-card\s*\{([^}]*)\}/.exec(css)![1]!;
+    expect(card).not.toMatch(/danger/);
+    expect(css).not.toMatch(/\.finding-list[^{]*semantic/);
   });
 
   it('sends only identifiers after confirmation and renders unscored, labelled candidates', async () => {
@@ -245,7 +326,7 @@ describe('SemanticClaimCandidates', () => {
         pageTitle: 'ADR-7',
         pageUrl: '/wiki/x',
         analyzedAt: collectedAt,
-        promptVersion: 'claims-prompt.v1',
+        promptVersion: 'claims-prompt.v2',
         modelLabel: 'Fake test model',
         input: input().disclosure,
         reason: 'not-json',

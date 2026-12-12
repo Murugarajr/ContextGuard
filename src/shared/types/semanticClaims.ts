@@ -45,12 +45,30 @@ export const CLAIM_LIMITS = {
   excerptCharacters: 300,
   /** Minimum characters of a quoted excerpt, unless it quotes its whole (shorter) segment. */
   minExcerptCharacters: 12,
-  /** Output token cap requested from the model. */
-  maxOutputTokens: 1_500,
+  /**
+   * Output token cap requested from the model (D10, 6.1.0). Was 1,500 in 6.0.0, which cut off 5 of
+   * 9 live responses. Haiku 5.5 allows 64K output tokens; 4,000 keeps generation inside the 20 s
+   * model timeout at the observed rate (about 250 tokens/s).
+   */
+  maxOutputTokens: 4_000,
   /** Internal model timeout; the Forge UI resolver runtime limit is 25 s. */
   modelTimeoutMs: 20_000,
   /** Raw model output larger than this is rejected without parsing. */
   rawOutputCharacters: 40_000,
+} as const;
+
+/**
+ * What the prompt ASKS for (D10, 6.1.0), kept below the validator bounds in `CLAIM_LIMITS` so the
+ * typical response fits well inside `maxOutputTokens`. Validation still enforces `CLAIM_LIMITS`.
+ */
+export const CLAIM_PROMPT_TARGETS = {
+  claims: 8,
+  relationsPerClaim: 2,
+  subjectCharacters: 80,
+  objectCharacters: 160,
+  constraintCharacters: 160,
+  excerptCharacters: 200,
+  rationaleCharacters: 120,
 } as const;
 
 /** Model confidence at or above this may be `advisory`; below it is always `needs-review` (D6). */
@@ -85,7 +103,12 @@ export type ClaimInputSegment = {
 export type ClaimRedactionKind = 'email' | 'account-id' | 'token' | 'url';
 
 export type ClaimTruncationReason =
-  'source-metadata-truncated' | 'segment-limit' | 'prose-budget' | 'issue-limit' | 'input-budget';
+  | 'source-metadata-truncated'
+  | 'prose-line-limit'
+  | 'segment-limit'
+  | 'prose-budget'
+  | 'issue-limit'
+  | 'input-budget';
 
 export type ClaimAcceptanceCriteriaState = 'sent' | 'unavailable' | 'not-found' | 'dropped';
 

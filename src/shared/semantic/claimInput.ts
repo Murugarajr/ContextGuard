@@ -166,6 +166,8 @@ export function buildClaimInput(source: ClaimInputSource): ClaimInputBuild {
   const prose: ClaimInputSegment[] = [];
   let proseCharacters = 0;
   const lines = capped(metadata.proseLines, CLAIM_LIMITS.proseLines);
+  const clipped = new Set(metadata.clippedProseLines ?? []);
+  const clippedSent = new Set<number>();
   for (const [index, line] of lines.entries()) {
     const segment = make(`p:${index + 1}`, 'prose', `Paragraph line ${index + 1}`, line);
     if (!segment) continue;
@@ -175,6 +177,7 @@ export function buildClaimInput(source: ClaimInputSource): ClaimInputBuild {
     }
     prose.push(segment);
     proseCharacters += segment.text.length;
+    if (clipped.has(index)) clippedSent.add(prose.length - 1);
   }
 
   // Fixed trim order when over the total budget: prose from the end, then acceptance criteria
@@ -207,6 +210,11 @@ export function buildClaimInput(source: ClaimInputSource): ClaimInputBuild {
     // Page structure alone exceeds the budget: drop the last structured segment.
     pageSegments.pop();
   }
+
+  // Only lines that are actually sent count: a clipped line later dropped by a budget is already
+  // disclosed by that budget's reason.
+  if ([...clippedSent].some((position) => position < prose.length))
+    truncation.add('prose-line-limit');
 
   const issueSegments = issueGroups.flatMap((group) => [
     ...group.segments,

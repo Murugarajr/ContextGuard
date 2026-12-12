@@ -4,6 +4,89 @@ Updated: 2026-12-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
+## Phase 4 semantic claims `6.1.0` fix increment — prepared locally, not deployed — 2026-12-12
+
+Fixes the four defects found in the `6.0.0` live verification (next sections). Nothing was deployed or pushed. `manifest.yml`, scopes, dependencies, the development-only guard (D8) and the synthetic-data restriction are unchanged, so Forge should number the next deploy as a minor version (expected `6.1.0`). Decisions: D10 and D11 in `DECISIONS.md`.
+
+**1. Cut-off output (high).**
+
+- **Confirmed cap:** `6.0.0` sent `max_completion_tokens` **1,500** (`CLAIM_LIMITS.maxOutputTokens`). Haiku 5.5 allows 64K output tokens, so the cap was ContextGuard's choice, not a platform limit.
+- **Root cause (most likely, not proven):** the output budget was too small for the requested output.
+  - The `claims.v1` shape is verbose: subject, predicate, object, constraint, a quote of up to 300 characters, and up to 3 relations, each with its own quote and a 240-character rationale. One claim with relations takes several hundred tokens, and the prompt allowed up to 12.
+  - All 5 rejected calls ran 6.8–7.3 s regardless of input size (501 or 12,142 characters), which is what a fixed output length looks like.
+  - `6.0.0` could not prove it: the adapter folded `length` and unrecognised finish reasons into one `output-incomplete`, and logged neither the finish reason nor the token count.
+- **New cap:** **4,000** output tokens.
+  - At the rate implied by the rejections (about 1,500 tokens in about 6 s of model time, roughly 250 tokens/s), 4,000 tokens is about 16 s of model time, plus about 1 s of reads. That fits inside the unchanged 20 s internal model timeout, so the worst-case resolver time stays about 21 s, under the 25 s limit.
+  - A slower model rate fails closed as `model-timeout`.
+- **Smaller output request (`claims-prompt.v2`):**
+  - at most 8 claims, most important first, one per distinct decision, and 2 relations per claim, preferring `contradicts`;
+  - shorter fields: subject 80, object and constraint 160, quote 200 and rationale 120 characters;
+  - compact JSON with no code fences, commentary or indentation.
+  - The prompt targets live in `CLAIM_PROMPT_TARGETS`. The strict `claims.v1` validator still enforces the original `CLAIM_LIMITS` bounds (12 claims, 3 relations, 300-character quotes, field limits), so validation is unchanged.
+- **Telemetry, in logs only:** each `semantic_claims` log line that reaches the model now adds:
+  - `stop`: `normal`, `length` (token cap), `other` (unrecognised or missing finish reason), `timeout`, `rate-limited` or `unavailable`;
+  - `timeout`: `app` (ContextGuard's 20 s timer) or `upstream` (HTTP 408/504);
+  - `modelMs`, `outputChars`, and `outputTokens` when Forge LLMs reports it.
+  - These are closed codes and counts only. The browser still receives only `rejected-output` / `output-incomplete`, and `length` and `other` are still rejected whole.
+
+**2. Trashed pages treated as available (medium).**
+
+- `confluence.client.ts` now checks the page endpoint's `status`. Only `current` is accepted. Any other value (`trashed`, `draft`, `archived`, `historical`, `deleted`, other casing) returns `unavailable` / `not-current`. A missing or non-string status returns `failed` / `malformed`. Label and version lists are not checked.
+- The check runs inside the shared reader, before normalisation, so it covers every path:
+  - **Semantic claims:** the backend re-read gives `not-evaluated` / `page-unavailable` (detail `not-current`) before any model call.
+  - **Normal Confluence collection:** the page state is `unavailable` (`not-current`), and its labels and versions are not requested.
+  - **Drift evidence:** the page is `not-evaluated` ("… inaccessible (not-current)") and its content is never used as evidence.
+- **Effect on existing collection:** a trashed, draft or archived page referenced by a release issue now shows as unavailable instead of collected. Drift rules that previously matched on it now report `not-evaluated`. The new reason is labelled in the page details: "The page is not current (for example trashed, draft or archived); its content was not used." Current pages are unaffected. Archived pages are excluded too, as the brief requires (any non-current status).
+
+**3. Undisclosed 240-character clipping (low).**
+
+- `adfMetadata.ts` keeps the 240-character clip (`MAX_PROSE_LINE_CHARS`) and the existing `proseLines`. It adds `clippedProseLines`: zero-based indexes of lines that were clipped, present only when at least one line was.
+- It does **not** set `truncated`, because deterministic drift reads that flag as "content incomplete". Drift behaviour is unchanged; a test checks the cues are identical.
+- `claimInput` adds a new truncation reason, `prose-line-limit`, when a clipped line is actually sent. The disclosure then reads "some paragraph lines were longer than 240 characters and were shortened", and every candidate from that input is tiered `needs-review` (`input-truncated`). A clipped line already dropped by a budget is covered by that budget's reason.
+
+**4. Candidate styling (low).**
+
+- Candidates render in `ul.semantic-candidate-list` instead of `ul.finding-list`, so they no longer get the danger border and red background.
+- The card keeps its dashed border with the purple discovery accent on a neutral background.
+- Only a card with a `contradicts` relation (`data-conflict="true"`) gets the danger left border, and that relation line uses danger text.
+- Quotes: the component keeps its own “…” and `.semantic-quote::before/::after { content: none }` removes the Atlaskit css-reset marks, so each quote shows one pair.
+- The AI badge, tier, verbatim quote, conflict wording and session-only review actions are unchanged.
+
+**Safety properties unchanged:** no model call without explicit confirmation; single-page re-read with version pin; allowlist, redaction and the 20,000-character cap; strict `claims.v1` validation; verbatim evidence; `scoreImpact: 0`; nothing stored in KVS; deterministic drift, scoring, suppression, dependency readiness and snapshots. The existing import guard (`tests/risk/semanticNoScore.test.ts`) still passes.
+
+**Tests added:**
+
+- `tests/semantic/claimPrompt.test.ts` (new): prompt targets are below the validator bounds and the bounds are pinned.
+- Adapter: output token pass-through, and invalid counts dropped.
+- Resolver:
+  - `length` and `other` logged distinctly, while the browser sees only `output-incomplete`;
+  - app and upstream timeouts;
+  - the 4,000 cap is requested;
+  - a non-current page is refused before any model call.
+- Client: `current` is accepted; 8 non-current values are refused; missing, non-string, null or array bodies are malformed; lists are not checked.
+- Collector, release collection and drift integration through the real reader: a trashed page is excluded, while the same content on a current page still matches.
+- Clipping: lines recorded, drift cues unchanged, `prose-line-limit` disclosed and tiered `needs-review`, not reported for unsent lines.
+- UI: separate list, `data-conflict` only on contradictions, one pair of quotes, CSS rules, and the clipping disclosure.
+
+**Local validation:** `npm run lint`, `npm run format:check`, `npm run test` (60 files / 883 tests), `npm run build` and `npm run check` all pass.
+
+**Re-verification plan after an approved deploy (checks 4, 5, 7 and 14),** with fresh temporary synthetic data in `PAY`/`SD` and full cleanup as in the `6.0.0` run:
+
+- **4 (contradiction):** an `ADR-91`-style page, analyzed 3 times. Pass: all 3 `completed` with a `contradicts` relation, `needs-review`, score 0; logs `stop: normal` and `outputTokens` well under 4,000.
+- **5 (low confidence):** an ambiguous page. Pass: `completed`, with nothing `advisory` or `corroborated` unless it is justified.
+- **7 (unavailable):**
+  - a page trashed after collection gives `page-unavailable` (`not-current`) with no `modelMs`, so no model call;
+  - "Collect Confluence" shows it unavailable (`not-current`) and drift `not-evaluated`;
+  - a purged page gives `not-found-or-inaccessible`; a code-only page gives `no-analyzable-content`;
+  - a page with 241–300-character paragraphs discloses `prose-line-limit` and tiers its candidates `needs-review`.
+- **14 (latency):** an `ADR-93`-sized page (about 18k characters), 3 runs. Record resolver `ms`, `modelMs`, `outputTokens` and `stop`. Pass: no `output-incomplete`, all runs under 25 s. Stop and report if any run exceeds 25 s.
+
+**Open items:**
+
+- **Admin-consent prompt wording:** still unobserved; verify in a fresh interactive install on a test site before any distribution.
+- **D8 data-handling enquiry:** `docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md` is still **unsent**; the user will review and send it. Until a written reply arrives: development only, synthetic data only, not enabled for production or real releases.
+- **Clipping:** headings and Page Properties values are still clipped at 160 characters at collection without a flag. That was out of scope for this increment.
+
 ## Phase 4 semantic claims Increment 2 — Forge LLMs adapter deployed (`6.0.0`), live-verified with defects — 2026-12-12
 
 - **Dependencies:** `@forge/llm` `^1.1.1` (1.1.1) added and `@forge/api` `^8.5.0` → `^8.6.0` (8.6.0, deduplicated). Lockfile changes are limited to those packages and `@forge/api`'s own dependencies: `@forge/egress` 3.0.2, `@forge/manifest` 13.10.0, `@forge/util` 4.1.0 and a nested `@forge/i18n` 1.0.2.
@@ -88,6 +171,8 @@ Work proceeds in phase order. A phase is complete only after its acceptance crit
 - No page came near 25 s, so the async or Forge Realtime fallback is not needed.
 
 ### Defects and limitations found (not fixed; no redeploy)
+
+Fixes for all four are prepared locally in the `6.1.0` increment (top of this file), not yet deployed or re-verified.
 
 1. **Intermittent `output-incomplete` rejections (high).**
    - 5 of 9 real model calls were rejected whole: `ADR-93` 3 of 3, `ADR-91` 2 of 3. This blocked the contradiction candidate in 2 of 3 runs.

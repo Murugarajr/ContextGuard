@@ -234,12 +234,90 @@ describe('semantic claim resolver: configured model', () => {
         event: 'semantic_claims',
         state: 'completed',
         segments: expect.any(Number),
+        modelMs: expect.any(Number),
+        stop: 'normal',
+        outputChars: expect.any(Number),
         claims: 1,
         rejected: 1,
         ms: expect.any(Number),
       },
     ]);
-    expect(text).not.toMatch(/Refund|ADR|PAY-11|123|instant|Dana|Fake test model/);
+    expect(text.replace(/"(ms|modelMs|outputChars|segments)":\d+/g, '')).not.toMatch(
+      /Refund|ADR|PAY-11|123|instant|Dana|Fake test model/,
+    );
+  });
+
+  describe('model stop telemetry (logs only, never the browser)', () => {
+    const lastLog = () =>
+      JSON.parse(String(info.mock.calls.at(-1)![0])) as Record<string, string | number>;
+
+    it.each([
+      ['length', 'length'],
+      ['other', 'other'],
+    ] as const)(
+      'logs a %s finish distinctly but returns only output-incomplete',
+      async (finish, stop) => {
+        const model = fakeModel({
+          state: 'completed',
+          finish,
+          text: '{"schemaVersion":"claims.v1","claims":[{"id":"c1","subject":"Refunds',
+          outputTokens: 4000,
+        });
+        const result = await setup(model).analyze();
+        expect(result).toMatchObject({
+          ok: true,
+          data: { state: 'rejected-output', reason: 'output-incomplete' },
+        });
+        expect(result).not.toHaveProperty('data.claims');
+        expect(JSON.stringify(result)).not.toMatch(/"(stop|finish|outputTokens|modelMs)"|Refunds"/);
+        expect(lastLog()).toMatchObject({
+          state: 'rejected-output',
+          reason: 'output-incomplete',
+          stop,
+          outputTokens: 4000,
+          outputChars: 68,
+          modelMs: expect.any(Number),
+        });
+        expect(logged()).not.toContain('Refunds');
+      },
+    );
+
+    it('logs an application timeout as stop=timeout, timeout=app', async () => {
+      vi.useFakeTimers();
+      try {
+        const model = fakeModel(() => new Promise(() => undefined));
+        const pending = setup(model).analyze();
+        await vi.advanceTimersByTimeAsync(CLAIM_LIMITS.modelTimeoutMs + 1);
+        const result = await pending;
+        expect(result).toEqual({
+          ok: true,
+          data: { state: 'not-evaluated', pageId: '123', reason: 'model-timeout' },
+        });
+        expect(lastLog()).toMatchObject({
+          reason: 'model-timeout',
+          stop: 'timeout',
+          timeout: 'app',
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('logs an upstream timeout as stop=timeout, timeout=upstream', async () => {
+      const model = fakeModel({ state: 'unavailable', reason: 'model-timeout' });
+      expect(await setup(model).analyze()).toEqual({
+        ok: true,
+        data: { state: 'not-evaluated', pageId: '123', reason: 'model-timeout' },
+      });
+      expect(lastLog()).toMatchObject({ stop: 'timeout', timeout: 'upstream' });
+    });
+
+    it('requests the 6.1.0 output cap of 4,000 tokens', async () => {
+      const model = modelReplying(contradiction);
+      await setup(model).analyze();
+      expect(CLAIM_LIMITS.maxOutputTokens).toBe(4000);
+      expect(model.complete.mock.calls[0]![0]).toMatchObject({ maxOutputTokens: 4000 });
+    });
   });
 
   it('refuses a page that is not referenced by the release, or beyond the collection cap', async () => {
@@ -261,6 +339,27 @@ describe('semantic claim resolver: configured model', () => {
       ok: true,
       data: { state: 'stale-collection', pageId: '123', expectedVersion: 3, currentVersion: 4 },
     });
+    expect(model.complete).not.toHaveBeenCalled();
+  });
+
+  it('refuses a trashed or otherwise non-current page before any model call', async () => {
+    const model = modelReplying(contradiction);
+    const { analyze, read } = setup(model);
+    read.mockImplementation(async (kind: string) =>
+      kind === 'page'
+        ? { state: 'unavailable', reason: 'not-current', attemptedAt: '2026-12-12T00:00:00.000Z' }
+        : reply({ results: [], _links: {} }),
+    );
+    expect(await analyze()).toEqual({
+      ok: true,
+      data: {
+        state: 'not-evaluated',
+        pageId: '123',
+        reason: 'page-unavailable',
+        detail: 'not-current',
+      },
+    });
+    expect(read).toHaveBeenCalledTimes(1);
     expect(model.complete).not.toHaveBeenCalled();
   });
 

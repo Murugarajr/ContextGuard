@@ -405,13 +405,28 @@ li.risk-card[data-highlighted='true'] {
 .semantic-page {
   margin-top: 12px;
 }
+/* Candidates are not risk findings: never inside `.finding-list`, so they never inherit its
+   danger border and background. Danger styling is reserved for a "contradicts" relation. */
+.semantic-candidate-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
 .semantic-card {
   margin-bottom: 8px;
   padding: 10px 12px;
   border: 1px dashed var(--ds-border, #dcdfe4);
   border-left: 3px solid var(--ds-border-discovery, #8270db);
   border-radius: 6px;
+  background: var(--ds-surface, #ffffff);
   list-style: none;
+  overflow-wrap: anywhere;
+}
+.semantic-card[data-conflict='true'] {
+  border-left-color: var(--ds-border-danger, #c9372c);
+}
+.semantic-relations > li[data-relation='contradicts'] {
+  color: var(--ds-text-danger, #ae2e24);
 }
 .semantic-dismissed {
   color: var(--ds-text-subtlest, #626f86);
@@ -420,6 +435,11 @@ li.risk-card[data-highlighted='true'] {
   margin: 6px 0;
   padding-left: 10px;
   border-left: 2px solid var(--ds-border, #dcdfe4);
+}
+/* The JSX supplies the quotation marks; suppress the Atlaskit css-reset blockquote marks. */
+.semantic-quote::before,
+.semantic-quote::after {
+  content: none;
 }
 .semantic-tier {
   font-size: 12px;

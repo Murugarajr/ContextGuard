@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { extractAcceptanceCriteria, extractJiraText } from '../../src/shared/context/adfText';
 import { buildClaimInput } from '../../src/shared/semantic/claimInput';
+import {
+  extractConfluenceStructuredMetadata,
+  MAX_PROSE_LINE_CHARS,
+} from '../../src/shared/context/adfMetadata';
+import { extractPageCues } from '../../src/shared/drift/pageCues';
+import { validateClaimOutput } from '../../src/shared/semantic/claimSchema';
+import { tierClaim } from '../../src/shared/semantic/claimReview';
 import { claimIssueFacts } from '../../src/backend/collectors/jira.claimFacts';
 import { normalizeJiraIssue } from '../../src/backend/collectors/jira.normalization';
 import { CLAIM_LIMITS } from '../../src/shared/types/semanticClaims';
@@ -18,6 +25,7 @@ import {
   paragraph,
   segmentText,
   text,
+  validReply,
 } from '../fixtures/semanticClaims';
 
 function ready(source = claimSource()) {
@@ -224,5 +232,92 @@ describe('buildClaimInput', () => {
     const input = ready(claimSource({ data }));
     expect(input.disclosure.truncated).toBe(true);
     expect(input.disclosure.truncationReasons).toContain('source-metadata-truncated');
+  });
+});
+
+describe('prose lines clipped at collection (6.1.0)', () => {
+  const long =
+    `Refunds above 500 EUR require manual approval. ${'Detail clause. '.repeat(20)}`.trim();
+
+  it('records clipped prose lines without setting the drift-facing truncated flag', () => {
+    const exact = 'x'.repeat(MAX_PROSE_LINE_CHARS);
+    const spaced = `${'a  '.repeat(100)}`; // 300 raw characters, 199 after whitespace collapse
+    const meta = extractConfluenceStructuredMetadata(
+      doc(
+        paragraph(text('Short line.')),
+        paragraph(text(long)),
+        paragraph(text(exact)),
+        paragraph(text(spaced)),
+      ),
+    )!;
+    expect(long.length).toBeGreaterThan(MAX_PROSE_LINE_CHARS);
+    expect(meta.proseLines[1]).toHaveLength(MAX_PROSE_LINE_CHARS);
+    expect(meta.proseLines[1]!.endsWith('…')).toBe(true);
+    expect(meta.proseLines[2]).toBe(exact);
+    expect(meta.clippedProseLines).toEqual([1]);
+    expect(meta.truncated).toBe(false);
+    expect(extractConfluenceStructuredMetadata(doc(paragraph(text('Short.'))))).not.toHaveProperty(
+      'clippedProseLines',
+    );
+  });
+
+  it('keeps deterministic drift cues identical for clipped lines', () => {
+    const data = pageDataFor(doc(paragraph(text(`Status: Superseded by ADR-9. ${long}`))));
+    const cues = extractPageCues({
+      title: 'ADR-7',
+      version: 3,
+      content: data.content,
+      structuredMetadata: data.structuredMetadata,
+    });
+    const withoutMarker = extractPageCues({
+      title: 'ADR-7',
+      version: 3,
+      content: data.content,
+      structuredMetadata: { ...data.structuredMetadata!, clippedProseLines: undefined },
+    });
+    expect(cues).toEqual(withoutMarker);
+    expect(cues.supersededStatus).toBe('superseded');
+  });
+
+  it('discloses a sent clipped line as prose-line-limit and tiers its claims needs-review', () => {
+    const input = ready(
+      claimSource({ data: pageDataFor(doc(heading(2, 'Decision'), paragraph(text(long)))) }),
+    );
+    expect(input.disclosure.truncated).toBe(true);
+    expect(input.disclosure.truncationReasons).toEqual(['prose-line-limit']);
+    const segment = input.segments.find((s) => s.kind === 'prose')!;
+    const claim = JSON.parse(
+      validReply(input, [
+        {
+          id: 'c1',
+          subject: 'Refunds above 500 EUR',
+          predicate: 'require',
+          object: 'manual approval',
+          constraint: null,
+          kind: 'decision',
+          sourceLocation: segment.id,
+          evidenceExcerpt: 'Refunds above 500 EUR require manual approval.',
+          confidence: 0.95,
+          relations: [],
+        },
+      ]),
+    ) as unknown;
+    const validation = validateClaimOutput(JSON.stringify(claim), input);
+    if (validation.state !== 'valid') throw new Error('expected valid');
+    const tiered = tierClaim(validation.claims[0]!, input);
+    expect(tiered.tier).toBe('needs-review');
+    expect(tiered.tierReasons).toContain('input-truncated');
+  });
+
+  it('does not report prose-line-limit for clipped lines that were not sent', () => {
+    const filler = 'Refund rule '.repeat(19).trim();
+    const prose = Array.from({ length: 60 }, (_, index) => paragraph(text(`${index} ${filler}`)));
+    const input = ready(claimSource({ data: pageDataFor(doc(...prose, paragraph(text(long)))) }));
+    expect(input.disclosure.truncationReasons).toContain('prose-budget');
+    expect(input.disclosure.truncationReasons).not.toContain('prose-line-limit');
+  });
+
+  it('leaves unclipped pages untruncated', () => {
+    expect(ready().disclosure.truncationReasons).not.toContain('prose-line-limit');
   });
 });

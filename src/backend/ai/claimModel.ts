@@ -14,8 +14,14 @@ export type ClaimModelResponse =
   | {
       state: 'completed';
       text: string;
-      /** `stop` for a normal end; anything else (e.g. a length cut) makes the output incomplete. */
+      /**
+       * `stop` for a normal end; `length` when the output token cap was reached; `other` for any
+       * unrecognised or missing finish reason. Anything but `stop` is rejected whole. Logged as a
+       * closed code only; never shown in the UI.
+       */
       finish: 'stop' | 'length' | 'other';
+      /** Provider-reported output token count, for logs only. Absent when not reported. */
+      outputTokens?: number;
     }
   | {
       state: 'unavailable';

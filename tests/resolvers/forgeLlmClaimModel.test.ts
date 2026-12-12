@@ -66,6 +66,7 @@ describe('createForgeLlmClaimModel', () => {
       state: 'completed',
       text: '{"claims":[]}',
       finish: 'stop',
+      outputTokens: 5,
     });
     expect(chat).toHaveBeenCalledTimes(1);
     const prompt = chat.mock.calls[0]![0];
@@ -109,6 +110,7 @@ describe('createForgeLlmClaimModel', () => {
       state: 'completed',
       text: '{"a":1}',
       finish: 'stop',
+      outputTokens: 5,
     });
     const empty = vi.fn().mockResolvedValue({ choices: [] });
     expect(
@@ -118,6 +120,22 @@ describe('createForgeLlmClaimModel', () => {
       text: '',
       finish: 'other',
     });
+  });
+
+  it('passes the provider output token count through for logs, and omits an invalid one', async () => {
+    const counted = vi
+      .fn()
+      .mockResolvedValue({ ...reply('x', 'length'), usage: { output_tokens: 4000 } });
+    expect(
+      await createForgeLlmClaimModel({ chat: counted, isEnabled: () => true }).complete(request),
+    ).toEqual({ state: 'completed', text: 'x', finish: 'length', outputTokens: 4000 });
+    for (const usage of [undefined, {}, { output_tokens: -1 }, { output_tokens: '12' }]) {
+      const chat = vi.fn().mockResolvedValue({ ...reply('x'), usage });
+      const result = await createForgeLlmClaimModel({ chat, isEnabled: () => true }).complete(
+        request,
+      );
+      expect(result).not.toHaveProperty('outputTokens');
+    }
   });
 
   it.each([

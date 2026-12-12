@@ -20,6 +20,8 @@ const reasons: Record<ConfluenceFailure['reason'], string> = {
     'The runtime did not allow this request; the specific configuration cause is unverified.',
   'not-found-or-inaccessible':
     'Not found or inaccessible; the response does not distinguish the cause.',
+  'not-current':
+    'The page is not current (for example trashed, draft or archived); its content was not used.',
   'access-denied':
     'Access denied; the response does not establish which permission or access rule caused it.',
   'rate-limited': 'The service rate-limited this request.',

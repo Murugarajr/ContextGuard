@@ -90,6 +90,7 @@ const TIER_REASON: Record<ClaimTierReason, string> = {
 
 const TRUNCATION: Record<ClaimTruncationReason, string> = {
   'source-metadata-truncated': 'page structure was truncated at collection',
+  'prose-line-limit': 'some paragraph lines were longer than 240 characters and were shortened',
   'segment-limit': 'some passages or rows exceeded per-item limits',
   'prose-budget': 'paragraph text exceeded its character budget',
   'issue-limit': `more than ${CLAIM_LIMITS.issuesPerPage} issues reference this page`,
@@ -445,7 +446,7 @@ function PageResult({
       {tiered.length === 0 ? (
         <p className="muted">The model found no explicit claims on this page.</p>
       ) : (
-        <ul className="finding-list">
+        <ul className="semantic-candidate-list">
           {tiered.map((claim) => {
             const key = `${claim.pageId}:${claim.pageVersion}:${claim.id}`;
             return (
@@ -520,6 +521,9 @@ function ClaimCard({
     <li
       className="semantic-card"
       data-tier={claim.tier}
+      data-conflict={
+        claim.relations.some((relation) => relation.relation === 'contradicts') ? 'true' : undefined
+      }
       aria-label={`Claim candidate: ${claim.subject}`}
     >
       <div className="risk-card-header">

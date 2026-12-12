@@ -30,11 +30,20 @@ function expectedVersion(value: unknown): number {
   return value as number;
 }
 
+/**
+ * Log fields describing how the model call ended. Closed codes and counts only, for logs and
+ * internal telemetry: never returned to the browser, never page/issue text or model output.
+ * - `stop`: `normal` | `length` (output token cap reached) | `other` (unrecognised or missing
+ *   finish reason) | `timeout` | `rate-limited` | `unavailable`
+ * - `timeout`: `app` (the 20 s ContextGuard timer) or `upstream` (HTTP 408/504 from Forge LLMs)
+ */
+type ModelTelemetry = Record<string, string | number>;
+
 /** Closed codes and counts only: never page/issue text, titles, IDs, prompts or model output. */
 function logOutcome(
   result: PageClaimResult,
   startedAt: number,
-  extra: Record<string, number> = {},
+  extra: Record<string, string | number> = {},
 ) {
   console.info(
     JSON.stringify({
@@ -47,16 +56,24 @@ function logOutcome(
   );
 }
 
-async function completeWithTimeout(model: ClaimModel, system: string, user: string) {
+type TimedResponse = { response: ClaimModelResponse; telemetry: ModelTelemetry };
+
+async function completeWithTimeout(
+  model: ClaimModel,
+  system: string,
+  user: string,
+): Promise<TimedResponse> {
+  const modelStartedAt = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let appTimeout = false;
   const timeout = new Promise<ClaimModelResponse>((resolve) => {
-    timer = setTimeout(
-      () => resolve({ state: 'unavailable', reason: 'model-timeout' }),
-      CLAIM_LIMITS.modelTimeoutMs,
-    );
+    timer = setTimeout(() => {
+      appTimeout = true;
+      resolve({ state: 'unavailable', reason: 'model-timeout' });
+    }, CLAIM_LIMITS.modelTimeoutMs);
   });
   try {
-    return await Promise.race([
+    const response = await Promise.race([
       model
         .complete({
           system,
@@ -67,6 +84,17 @@ async function completeWithTimeout(model: ClaimModel, system: string, user: stri
         .catch((): ClaimModelResponse => ({ state: 'unavailable', reason: 'model-unavailable' })),
       timeout,
     ]);
+    const telemetry: ModelTelemetry = { modelMs: Date.now() - modelStartedAt };
+    if (response.state === 'completed') {
+      telemetry.stop = response.finish === 'stop' ? 'normal' : response.finish;
+      telemetry.outputChars = response.text.length;
+      if (response.outputTokens !== undefined) telemetry.outputTokens = response.outputTokens;
+    } else if (response.reason === 'model-timeout') {
+      telemetry.stop = 'timeout';
+      telemetry.timeout = appTimeout ? 'app' : 'upstream';
+    } else if (response.reason === 'model-rate-limited') telemetry.stop = 'rate-limited';
+    else if (response.reason === 'model-unavailable') telemetry.stop = 'unavailable';
+    return { response, telemetry };
   } finally {
     clearTimeout(timer);
   }
@@ -180,11 +208,12 @@ export function createSemanticClaimHandlers(
           pageUrl: claimInput.pageUrl,
         };
 
-        const response = await completeWithTimeout(
+        const { response, telemetry } = await completeWithTimeout(
           model,
           CLAIM_SYSTEM_PROMPT,
           buildClaimUserMessage(claimInput),
         );
+        const segments = claimInput.disclosure.segmentCount;
         const analyzedAt = new Date().toISOString();
         const meta = { analyzedAt, promptVersion: CLAIM_PROMPT_VERSION, modelLabel: model.label };
         if (response.state === 'unavailable') {
@@ -192,9 +221,11 @@ export function createSemanticClaimHandlers(
             response.reason === 'not-configured'
               ? { state: 'not-configured' }
               : { state: 'not-evaluated', pageId, reason: response.reason };
-          logOutcome(result, startedAt);
+          logOutcome(result, startedAt, { segments, ...telemetry });
           return result;
         }
+        // Fail closed: a length cut or an unrecognised finish reason discards the whole output.
+        // The distinction is logged (`stop`) but the browser only ever sees `output-incomplete`.
         if (response.finish !== 'stop') {
           const result: PageClaimResult = {
             state: 'rejected-output',
@@ -203,7 +234,7 @@ export function createSemanticClaimHandlers(
             input: claimInput.disclosure,
             reason: 'output-incomplete',
           };
-          logOutcome(result, startedAt);
+          logOutcome(result, startedAt, { segments, ...telemetry });
           return result;
         }
 
@@ -216,7 +247,7 @@ export function createSemanticClaimHandlers(
             input: claimInput.disclosure,
             reason: validation.reason,
           };
-          logOutcome(result, startedAt);
+          logOutcome(result, startedAt, { segments, ...telemetry });
           return result;
         }
         const result: PageClaimResult = {
@@ -228,7 +259,8 @@ export function createSemanticClaimHandlers(
           rejectedClaims: validation.rejected,
         };
         logOutcome(result, startedAt, {
-          segments: claimInput.disclosure.segmentCount,
+          segments,
+          ...telemetry,
           claims: result.claims.length,
           rejected: Object.values(validation.rejected).reduce((total, count) => total + count, 0),
         });

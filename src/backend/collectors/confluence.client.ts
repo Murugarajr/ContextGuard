@@ -41,6 +41,12 @@ const failure = (
   reason: ConfluenceFailure['reason'],
 ): ConfluenceFailure => ({ state, reason, attemptedAt: new Date().toISOString() });
 
+function pageStatus(data: unknown): string | undefined {
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return undefined;
+  const status = (data as { status?: unknown }).status;
+  return typeof status === 'string' ? status : undefined;
+}
+
 /** Fixed routes and invoking-user credentials only. Never fetch a supplied hyperlink. */
 export const confluenceReader: ConfluenceReader = {
   async read(endpoint, id, cursor) {
@@ -76,6 +82,14 @@ export const confluenceReader: ConfluenceReader = {
         data = JSON.parse(text);
       } catch {
         return failure('failed', 'malformed');
+      }
+      if (endpoint === 'page') {
+        // Confluence answers 200 for trashed, draft, archived and historical pages. Only a
+        // `current` page is evidence; anything else is unavailable, before any normalisation,
+        // drift rule or model call sees its content. A missing status is malformed.
+        const status = pageStatus(data);
+        if (status === undefined) return failure('failed', 'malformed');
+        if (status !== 'current') return failure('unavailable', 'not-current');
       }
       return {
         state: 'available',

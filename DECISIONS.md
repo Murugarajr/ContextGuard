@@ -172,6 +172,48 @@
 
 **Consequences:** Tested locally via Vitest; requires explicit patch deployment approval to live-verify on `contextguard-dev.atlassian.net`.
 
+## 2026-12-12 — Phase 4 semantic claims `6.1.0`: output cap and prompt targets (D10), non-current Confluence pages (D11)
+
+**Context:** The `6.0.0` live verification (`IMPLEMENTATION_STATUS.md`) found four defects:
+
+1. 5 of 9 model responses were rejected as `output-incomplete`.
+2. Trashed Confluence pages were read as available, because Confluence returns 200 with `status: "trashed"`.
+3. 240-character prose clipping was not disclosed.
+4. Candidates were styled as risk findings.
+
+The confirmed output cap in `6.0.0` was **1,500** tokens (`CLAIM_LIMITS.maxOutputTokens`, sent as `max_completion_tokens`). Haiku 5.5 allows 64K output tokens.
+
+**Decision D10 (output budget):**
+
+- Raise `maxOutputTokens` from 1,500 to **4,000**.
+- Ask for less output (`claims-prompt.v2`, `CLAIM_PROMPT_TARGETS`): at most 8 claims and 2 relations per claim; subject 80, object and constraint 160, quote 200 and rationale 120 characters; compact JSON only.
+- Keep the strict `claims.v1` validator on the original `CLAIM_LIMITS` bounds (12 claims, 3 relations, 300-character quotes).
+- Keep the 20 s internal model timeout and the fail-closed rule: any finish other than a normal stop is rejected whole.
+- Distinguish, in logs only, `stop` = `normal` / `length` / `other` / `timeout` / `rate-limited` / `unavailable`, plus `timeout` = `app` / `upstream`, `modelMs`, `outputChars` and the provider's `outputTokens`. The browser still sees only `output-incomplete` or `model-timeout`.
+
+**Decision D11 (page status):** the shared Confluence reader accepts a page only when its `status` is exactly `current`.
+
+- Any other status gives `unavailable` / `not-current`. A missing status gives `failed` / `malformed`.
+- This applies equally to semantic claim input, normal collection and drift evidence. Archived and draft pages are excluded as well as trashed ones.
+
+**Also (no decision change):**
+
+- Clipped prose lines are recorded in `structuredMetadata.clippedProseLines` and disclosed to claims as `prose-line-limit`, which tiers candidates `needs-review`. The 240-character limit and the drift-facing `truncated` flag are unchanged.
+- Candidates move out of `.finding-list`. Danger styling is kept only for a `contradicts` relation, and the duplicate css-reset quote marks are removed.
+
+**Reason:**
+
+- D10: the rejections took a constant 6.8–7.3 s whatever the input size, which points to a fixed output length. 4,000 tokens at the implied rate (about 250 tokens/s) is about 16 s, inside the 20 s timeout and the 25 s resolver limit. Asking for fewer, shorter claims keeps typical output well below the cap. Loosening or tightening the validator would change the safety contract, so it stays as it was.
+- D11: a non-current page is not evidence and should not be sent to a model (data minimisation). One check in the shared reader keeps every path consistent.
+
+**Consequences:**
+
+- Prepared locally, not deployed (expected minor version `6.1.0`; no manifest, scope or dependency change).
+- A trashed, draft or archived page referenced by a release issue now shows as unavailable (`not-current`), and any drift rule it previously triggered becomes `not-evaluated`.
+- The root cause of D10 stays "most likely" until the new `stop` and `outputTokens` logs are read after a deploy.
+- Checks 4, 5, 7 and 14 must be re-verified live after an approved deploy.
+- D8 is unchanged: the data-handling enquiry is unsent; development only, synthetic data only.
+
 ## 2026-12-12 — Phase 4 semantic claims Increment 2: Forge LLMs adapter, development-only (D1, D8, D9)
 
 **Context:** Increment 1 shipped the opt-in pipeline behind a not-configured model. The user approved Forge LLMs (D1) with `claude-haiku-5-5` as the default and `claude-sonnet-5-5` as the documented step-up (D9). Under D8, live testing is limited to temporary synthetic dev data until Atlassian confirms data handling in writing.
@@ -187,7 +229,7 @@ The UI disclosure states "Development testing only … Data-handling terms … a
 
 **Open item (D8), not resolved:** Atlassian has not confirmed in writing where inference runs, how long prompts and completions are retained and by whom, whether content is used for training, whether Bedrock or the model provider can see app content, or the Marketplace data-handling terms. The enquiry is drafted in `docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md` (not yet sent). Until it is answered: synthetic dev data only; not enabled or advertised for real releases or production.
 
-**Consequences:** Deployed to `development` as **6.0.0** (`--approve MAJOR_VERSION_RULE`, "usage of core:llm module"; Runs on Atlassian eligible). The installation was upgraded to **Version 6, Up-to-date** (Jira required, Confluence); the CLI prompt listed no scopes. **Live verification is pending:** Claude in Chrome was not connected in this session.
+**Consequences:** Deployed to `development` as **6.0.0** (`--approve MAJOR_VERSION_RULE`, "usage of core:llm module"; Runs on Atlassian eligible). The installation was upgraded to **Version 6, Up-to-date** (Jira required, Confluence); the CLI prompt listed no scopes. Live verification was done later on 2026-12-12 and found four defects (`IMPLEMENTATION_STATUS.md`); fixes are recorded as D10 and D11 above.
 
 ## 2026-12-12 — Phase 4 semantic claims Increment 1: opt-in foundation behind a not-configured model
 

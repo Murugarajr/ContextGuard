@@ -11,6 +11,7 @@ export type ConfluenceFailure = {
     | 'authentication-required'
     | 'request-not-allowed'
     | 'not-found-or-inaccessible'
+    | 'not-current'
     | 'access-denied'
     | 'rate-limited'
     | 'upstream-error'
@@ -49,6 +50,11 @@ export type ConfluenceStructuredMetadata = {
   pageProperties: ConfluencePageProperty[];
   statusMacros: ConfluenceStatusMacro[];
   proseLines: string[];
+  /**
+   * Zero-based indexes into `proseLines` of lines clipped to 240 characters at collection.
+   * Absent when no line was clipped. Does not set `truncated` (drift rules read that flag).
+   */
+  clippedProseLines?: number[];
   truncated: boolean;
 };
 

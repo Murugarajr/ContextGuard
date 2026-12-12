@@ -12,6 +12,8 @@ const MAX_HEADINGS = 80;
 const MAX_PROPERTIES = 80;
 const MAX_STATUS_MACROS = 80;
 const MAX_PROSE_LINES = 400;
+/** Characters kept from one prose line. Longer lines are clipped and recorded as clipped. */
+export const MAX_PROSE_LINE_CHARS = 240;
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -63,6 +65,7 @@ export function extractConfluenceStructuredMetadata(
   const pageProperties: ConfluencePageProperty[] = [];
   const statusMacros: ConfluenceStatusMacro[] = [];
   const proseLines: string[] = [];
+  const clippedProseLines: number[] = [];
 
   let elements = 0;
   let truncated = false;
@@ -245,7 +248,10 @@ export function extractConfluenceStructuredMetadata(
       for (const line of text.split(/\r?\n/)) {
         const trimmed = line.trim();
         if (trimmed && proseLines.length < MAX_PROSE_LINES) {
-          proseLines.push(clip(trimmed, 240));
+          const line = clip(trimmed, MAX_PROSE_LINE_CHARS);
+          if (trimmed.replace(/\s+/g, ' ').length > MAX_PROSE_LINE_CHARS)
+            clippedProseLines.push(proseLines.length);
+          proseLines.push(line);
         }
       }
       return;
@@ -265,6 +271,9 @@ export function extractConfluenceStructuredMetadata(
     pageProperties,
     statusMacros,
     proseLines,
+    // Separate from `truncated`, which deterministic drift rules read as "content incomplete":
+    // a clipped line keeps its first 239 characters, so drift behaviour is unchanged.
+    ...(clippedProseLines.length > 0 ? { clippedProseLines } : {}),
     truncated,
   };
 }

@@ -89,12 +89,18 @@ export function createForgeLlmClaimModel(
       } catch (error) {
         return { state: 'unavailable', reason: failureOf(error) };
       }
+      const tokens = response?.usage?.output_tokens;
+      const usage =
+        Number.isSafeInteger(tokens) && (tokens as number) >= 0
+          ? { outputTokens: tokens as number }
+          : {};
       const choice = Array.isArray(response?.choices) ? response.choices[0] : undefined;
-      if (!choice) return { state: 'completed', text: '', finish: 'other' };
+      if (!choice) return { state: 'completed', text: '', finish: 'other', ...usage };
       return {
         state: 'completed',
         text: textOf(choice.message?.content),
         finish: finishOf(choice.finish_reason),
+        ...usage,
       };
     },
   };

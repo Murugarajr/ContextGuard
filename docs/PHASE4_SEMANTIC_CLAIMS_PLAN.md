@@ -56,7 +56,7 @@ The result: model input and provenance come only from server-side reads made wit
 | `jira:<KEY>:ac`      | `acceptanceCriteria.text` (only when `available`)                                        | 2,000 chars per issue           |
 | `meta`               | page ID, version, `modifiedAt`, version count and whether history is complete or partial | —                               |
 
-Budget: at most **20,000 characters** of user content per request (about 5k tokens), a fixed system prompt, and **1,500** maximum output tokens. The input builder trims in a fixed order (prose lines from the end first, then extra issues), records `truncated: true`, and lists what was dropped.
+Budget: at most **20,000 characters** of user content per request (about 5k tokens), a fixed system prompt, and **4,000** maximum output tokens (1,500 in `6.0.0`; raised in `6.1.0`, D10). The input builder trims in a fixed order (prose lines from the end first, then extra issues), records `truncated: true`, and lists what was dropped.
 
 Not sent: `content.text` (it still contains mention display names and code blocks), comments, descriptions outside the AC heading, assignee, reporter, `ownerId`, version `authorId` and messages, URLs, and raw ADF.
 
@@ -126,7 +126,7 @@ Not sent: `content.text` (it still contains mention display names and code block
 
 **Design consequences, none of which blocks Increment 1:**
 
-- **Runtime (G2):** per-page synchronous calls must finish within the 25 s resolver limit. Increment 2 uses a fast model (Haiku 5.5 by default) and `max_completion_tokens` 1,500, and maps an internal 20 s timeout to `not-evaluated: model-timeout`. If live runs time out, the fallback is async events plus Forge Realtime ([S13]), which must not persist content (D5); that would be a separate design decision.
+- **Runtime (G2):** per-page synchronous calls must finish within the 25 s resolver limit. Increment 2 uses a fast model (Haiku 5.5 by default) and `max_completion_tokens` 1,500 (4,000 from `6.1.0`, D10), and maps an internal 20 s timeout to `not-evaluated: model-timeout`. If live runs time out, the fallback is async events plus Forge Realtime ([S13]), which must not persist content (D5); that would be a separate design decision.
 - **Residency (G1):** Increment 1 sends nothing. Before Increment 2 sends any customer content, you decide whether "no egress, Atlassian-managed Bedrock, region and retention not stated" is acceptable, or whether to ask Atlassian for written confirmation first (new decision D8).
 - **Model retirement:** the model ID is a named constant, checked against `list()` at runtime in Increment 2. Haiku 4.5 is not used (retirement from 15 October 2026).
 
@@ -358,7 +358,18 @@ Files: see the commit `feat(decision,claims): add opt-in semantic claim foundati
   - `configured` only in the `DEVELOPMENT` environment (the D8 code gate)
 - Manifest: `llm: [{ key: contextguard-claims, model: [claude] }]` only. Dependencies: `@forge/llm` 1.1.1 and `@forge/api` 8.6.0.
 - Deployed 6.0.0 (major version, `core:llm`) and upgraded the installation. The CLI listed no scopes.
-- Pending: the 14-point live verification on synthetic `PAY`/`SD` data, including a real latency measurement against the 25 s limit (stop and report if exceeded; no async or Realtime fallback without approval). Also pending: the reply to `docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md`.
+- Live-verified 2026-12-12 on synthetic `PAY`/`SD` data (`IMPLEMENTATION_STATUS.md`): the safety controls held and the worst-case latency was 7.3 s, but four defects were found (§11c). Still pending: the reply to `docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md`, which is unsent.
+
+## 11c. `6.1.0` fix increment (2026-12-12, local, not deployed)
+
+| Defect (6.0.0 live run)                                       | Fix                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. `output-incomplete` on 5 of 9 calls (cap was 1,500 tokens) | D10: cap raised to 4,000. `claims-prompt.v2` asks for at most 8 claims, 2 relations and shorter fields in compact JSON (`CLAIM_PROMPT_TARGETS`); the validator keeps the `CLAIM_LIMITS` bounds. Logs only: `stop` (`normal`/`length`/`other`/`timeout`/…), `timeout` (`app`/`upstream`), `modelMs`, `outputChars`, `outputTokens`. |
+| 2. Trashed pages read as available                            | D11: the shared Confluence reader accepts only `status: "current"`; anything else is `unavailable` / `not-current` (missing status: `malformed`). This covers semantic input, normal collection and drift evidence.                                                                                                                |
+| 3. Prose clipped at 240 characters without disclosure         | `structuredMetadata.clippedProseLines` records clipped lines. A sent clipped line adds the `prose-line-limit` truncation reason, so candidates are `needs-review`. The drift-facing `truncated` flag is unchanged.                                                                                                                 |
+| 4. Candidates styled as risk findings, doubled quotes         | `ul.semantic-candidate-list` replaces `.finding-list`. The danger border appears only with a `contradicts` relation. The css-reset blockquote marks are suppressed.                                                                                                                                                                |
+
+Open: the admin-consent prompt wording (unobserved) and the D8 enquiry (unsent). Checks 4, 5, 7 and 14 must be re-verified after an approved deploy.
 
 ## 12. Decisions
 
@@ -374,3 +385,5 @@ Files: see the commit `feat(decision,claims): add opt-in semantic claim foundati
 | D7  | Whether to deploy increment 1 (inert, with the `notConfigured` model) before the provider is chosen                                              | Don't deploy; keep it local until increment 2                                                                                                                                                                                     |
 | D8  | Data handling for Forge LLMs                                                                                                                     | **Decided 2026-12-12:** send a written enquiry (`docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md`); until answered, synthetic dev data only, never enabled or advertised for real releases or production. **Open item** until the reply. |
 | D9  | Default model                                                                                                                                    | **Decided 2026-12-12:** `claude-haiku-5-5`; documented step-up `claude-sonnet-5-5`                                                                                                                                                |
+| D10 | Output budget after the `6.0.0` cut-offs                                                                                                         | **Decided 2026-12-12 (`6.1.0`):** 4,000 output tokens (was 1,500); prompt asks for at most 8 claims and 2 relations with shorter fields; validator bounds (D6) unchanged                                                          |
+| D11 | Non-current Confluence pages                                                                                                                     | **Decided 2026-12-12 (`6.1.0`):** only `status: "current"` is accepted; trashed, draft, archived and other statuses are unavailable (`not-current`) for claims, collection and drift                                              |
