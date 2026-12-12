@@ -9,7 +9,15 @@ import {
   type TeamworkGraphFailureReason,
 } from '../../shared/types/dependency';
 import type { ReleaseIssue } from '../../shared/types/release';
-import type { TeamworkGraphReader } from './teamworkGraph.client';
+import type { TeamworkGraphRead, TeamworkGraphReader } from './teamworkGraph.client';
+
+export const TEAMWORK_GRAPH_RETRY_PAUSE_MS = 300;
+
+/** Failures worth one more try. Access, sign-in and rate-limit failures would only fail again. */
+const RETRYABLE: ReadonlySet<TeamworkGraphFailureReason> = new Set([
+  'graphql-error',
+  'upstream-error',
+]);
 
 const CLOUD_ID = /^[a-zA-Z0-9-]{8,128}$/;
 const NUMERIC_ID = /^[1-9]\d{0,19}$/;
@@ -119,7 +127,45 @@ function mergeRef(refs: DependencySourceIssueRef[], next: DependencySourceIssueR
 
 /** Collects bounded cross-release Jira dependencies via invoking-user Teamwork Graph calls. */
 export class TeamworkGraphCollector {
-  constructor(private readonly reader: TeamworkGraphReader) {}
+  constructor(
+    private readonly reader: TeamworkGraphReader,
+    private readonly pause: (ms: number) => Promise<void> = (ms) =>
+      new Promise((resolve) => setTimeout(resolve, ms)),
+  ) {}
+
+  /**
+   * Teamwork Graph sometimes fails one query and answers the next. Retries that query once, if
+   * the request budget allows. Logs the query's position and outcome only: no issue keys or IDs.
+   */
+  private async read(
+    input: Parameters<TeamworkGraphReader['queryHierarchy']>[0],
+    query: number,
+    canRetry: boolean,
+  ): Promise<{ read: TeamworkGraphRead; requests: number }> {
+    const first = await this.reader.queryHierarchy(input);
+    if (first.state === 'available' || !RETRYABLE.has(first.reason)) {
+      return { read: first, requests: 1 };
+    }
+    const log = (outcome: 'recovered' | 'failed' | 'no-requests-left', retryReason?: string) =>
+      console.log(
+        JSON.stringify({
+          event: 'teamwork_graph_retry',
+          query,
+          reason: first.reason,
+          outcome,
+          ...(retryReason ? { retryReason } : {}),
+        }),
+      );
+    if (!canRetry) {
+      log('no-requests-left');
+      return { read: first, requests: 1 };
+    }
+    await this.pause(TEAMWORK_GRAPH_RETRY_PAUSE_MS);
+    const second = await this.reader.queryHierarchy(input);
+    if (second.state === 'available') log('recovered');
+    else log('failed', second.reason);
+    return { read: second, requests: 2 };
+  }
 
   async collectForRelease(
     issues: readonly ReleaseIssue[],
@@ -187,7 +233,9 @@ export class TeamworkGraphCollector {
     const sourceHadPartialErrors = new Set<string>();
     let partialErrorCount = 0;
     const failedBySourceIssue = new Map<string, SourceIssueFailure>();
+    const truncatedIssues = new Set<string>();
     let fetchedRequests = 0;
+    let queryCount = 0;
     let fatalStop:
       | { state: 'unavailable' | 'denied' | 'failed'; reason: TeamworkGraphFailureReason }
       | undefined;
@@ -211,14 +259,15 @@ export class TeamworkGraphCollector {
 
       do {
         if (fetchedRequests >= maxRequests || collected.size >= safeCap) break;
-        fetchedRequests++;
-        const read = await this.reader.queryHierarchy({
-          issueAri,
-          first: TEAMWORK_GRAPH_PAGE_SIZE,
-          after: cursor,
-        });
+        const { read, requests } = await this.read(
+          { issueAri, first: TEAMWORK_GRAPH_PAGE_SIZE, after: cursor },
+          ++queryCount,
+          fetchedRequests + 2 <= maxRequests,
+        );
+        fetchedRequests += requests;
 
         if (read.state !== 'available') {
+          hasNextPage = false;
           lastError = { state: read.state, reason: read.reason };
           failedBySourceIssue.set(issue.id, {
             issueId: issue.id,
@@ -299,6 +348,7 @@ export class TeamworkGraphCollector {
           cursor = undefined;
         }
       } while (hasNextPage && fetchedRequests < maxRequests && collected.size < safeCap);
+      if (hasNextPage) truncatedIssues.add(issue.id);
     }
 
     const dependencyStates: AggregatedDependencyState[] = [...collected.values()];
@@ -426,6 +476,12 @@ export class TeamworkGraphCollector {
     dependencyStates.push(...failedOrOmittedEntries, ...cappedEntries, ...notRequestedEntries);
 
     const sourceFailures = [...failedBySourceIssue.values()];
+    // Issues a limit left unread. Without this count, they would look like issues with no blockers.
+    const uncheckedIssueCount = uniqueIssues.filter(
+      (issue) =>
+        truncatedIssues.has(issue.id) ||
+        (!queriedIssues.has(issue.id) && !failedBySourceIssue.has(issue.id)),
+    ).length;
     const fatalFailure =
       !anySuccess && (fatalStop ?? lastError) ? (fatalStop ?? lastError) : undefined;
 
@@ -439,6 +495,7 @@ export class TeamworkGraphCollector {
       jiraHasMore,
       ...(sourceFailures.length > 0 ? { sourceFailures } : {}),
       ...(partialErrorCount > 0 ? { partialErrorCount } : {}),
+      ...(uncheckedIssueCount > 0 ? { uncheckedIssueCount } : {}),
       ...(fatalFailure ? { fatalFailure } : {}),
     };
   }

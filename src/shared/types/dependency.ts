@@ -91,6 +91,8 @@ export type ReleaseDependencyResult =
       jiraHasMore: boolean;
       sourceFailures?: SourceIssueFailure[];
       partialErrorCount?: number;
+      /** Release issues whose dependencies were not fully read because a limit was reached. */
+      uncheckedIssueCount?: number;
       fatalFailure?: {
         state: 'unavailable' | 'denied' | 'failed';
         reason: TeamworkGraphFailureReason;

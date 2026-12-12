@@ -149,6 +149,12 @@ function teamworkGraphPartialMessage(data: GraphContext): string {
   if (notRequested > 0) {
     parts.push(`${notRequested} hinted ${deps(notRequested)} could not be collected`);
   }
+  const unchecked = data.uncheckedIssueCount ?? 0;
+  if (unchecked > 0) {
+    parts.push(
+      `Dependencies of ${unchecked} release ${unchecked === 1 ? 'issue' : 'issues'} were not fully read`,
+    );
+  }
   if (data.jiraHasMore) {
     parts.push('more Jira release pages remain uninspected');
   }

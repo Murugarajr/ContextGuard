@@ -87,6 +87,7 @@ export type GraphContext = {
   jiraHasMore?: boolean;
   sourceFailures?: SourceIssueFailure[];
   partialErrorCount?: number;
+  uncheckedIssueCount?: number;
 };
 export type ContextSources = {
   jira: SourceResult<ReleaseIssuesPage>;

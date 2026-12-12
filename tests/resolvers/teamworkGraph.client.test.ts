@@ -253,4 +253,27 @@ describe('Teamwork Graph invoking-user transport', () => {
       log.mockRestore();
     }
   });
+
+  it.each([
+    ['an error', { errors: [{ extensions: { request_id: 'req-1' } }] }, {}, 'req-1'],
+    ['the gateway', { errors: [{}], extensions: { gateway: { request_id: 'gw-1' } } }, {}, 'gw-1'],
+    ['a header', { errors: [{}] }, { 'atl-traceid': 'trace-1' }, 'trace-1'],
+    ['nowhere', { errors: [{}] }, {}, undefined],
+    ['an unsafe value', { errors: [{ extensions: { request_id: 'a b@c' } }] }, {}, undefined],
+  ])('logs the Atlassian request ID from %s', async (_label, body, headers, expected) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      requestTeamworkGraph.mockResolvedValue({
+        ...response(200, JSON.stringify({ data: null, ...body })),
+        headers: new Headers(headers as Record<string, string>),
+      });
+      await teamworkGraphReader.queryHierarchy({
+        issueAri: 'ari:cloud:jira:site-cloud-1234:issue/101',
+        first: 10,
+      });
+      expect(JSON.parse(String(log.mock.calls[0]?.[0])).requestId).toBe(expected);
+    } finally {
+      log.mockRestore();
+    }
+  });
 });

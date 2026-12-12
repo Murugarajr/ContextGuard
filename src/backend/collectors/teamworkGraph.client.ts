@@ -121,6 +121,24 @@ function hasUsableHierarchyData(data: unknown): boolean {
   return hierarchy.edges.some((rawEdge) => Boolean(safeObject(safeObject(rawEdge)?.node)));
 }
 
+/** Finds Atlassian's request ID, which their support needs to trace a failure. */
+function requestIdFrom(
+  response: { headers?: { get(name: string): string | null } },
+  body?: Record<string, unknown>,
+): string | undefined {
+  const errors = Array.isArray(body?.errors) ? body.errors : [];
+  const gateway = safeObject(safeObject(body?.extensions)?.gateway);
+  return [
+    ...errors.map((error) => safeObject(safeObject(error)?.extensions)?.request_id),
+    gateway?.request_id,
+    response.headers?.get('atl-request-id'),
+    response.headers?.get('x-request-id'),
+    response.headers?.get('atl-traceid'),
+  ]
+    .map(safeToken)
+    .find((id) => id !== undefined);
+}
+
 const logDiagnostic = (payload: Record<string, unknown>) => {
   console.error(JSON.stringify(payload));
 };
@@ -173,6 +191,7 @@ export const teamworkGraphReader: TeamworkGraphReader = {
           operation: DEPENDENCY_READINESS_OPERATION_NAME,
           status: response.status,
           reason: mapped.reason,
+          requestId: requestIdFrom(response),
         });
         return mapped;
       }
@@ -209,6 +228,7 @@ export const teamworkGraphReader: TeamworkGraphReader = {
           event: 'teamwork_graph_graphql_error',
           operation: DEPENDENCY_READINESS_OPERATION_NAME,
           status: response.status,
+          requestId: requestIdFrom(response, parsedObj),
           errorCount: rawErrors.length,
           hasUsableData: usableData,
           errors: sanitizeGraphqlErrors(rawErrors),

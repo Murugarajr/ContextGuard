@@ -1,16 +1,33 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { normalizeJiraContext } from '../../src/backend/collectors/jira.issueContext';
 import type { TeamworkGraphReader } from '../../src/backend/collectors/teamworkGraph.client';
-import { TeamworkGraphCollector } from '../../src/backend/collectors/teamworkGraph.collector';
-import { toTeamworkGraphSourceResult } from '../../src/shared/context/releaseContext';
+import {
+  TEAMWORK_GRAPH_RETRY_PAUSE_MS,
+  TeamworkGraphCollector,
+} from '../../src/backend/collectors/teamworkGraph.collector';
+import {
+  assembleReleaseContext,
+  toTeamworkGraphSourceResult,
+} from '../../src/shared/context/releaseContext';
+import { evaluateReleaseRisk } from '../../src/shared/risk/engine';
 import {
   TEAMWORK_GRAPH_DEPENDENCY_CAP,
   TEAMWORK_GRAPH_MAX_REQUESTS,
+  type TeamworkGraphFailureReason,
 } from '../../src/shared/types/dependency';
-import { blockerIssue } from '../fixtures/releaseContext';
+import { blockerContext, blockerIssue } from '../fixtures/releaseContext';
 
 const collectedAt = '2026-12-07T12:00:00.000Z';
 const cloudId = 'cloud-12345678';
+const noPause = async () => undefined;
+
+let log: MockInstance<typeof console.log>;
+beforeEach(() => {
+  log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+});
+afterEach(() => {
+  log.mockRestore();
+});
 
 function makeIssue(id: string, key: string, extLinks: Array<{ id: string; key: string }> = []) {
   return {
@@ -110,7 +127,7 @@ describe('TeamworkGraphCollector bounded collection', () => {
       { id: '902', key: 'PLAT-2' },
     ]);
     const pay2 = makeIssue('102', 'PAY-2');
-    const result = await new TeamworkGraphCollector(reader).collectForRelease(
+    const result = await new TeamworkGraphCollector(reader, noPause).collectForRelease(
       [pay1, pay2],
       cloudId,
       false,
@@ -155,7 +172,7 @@ describe('TeamworkGraphCollector bounded collection', () => {
       }),
     };
 
-    const result = await new TeamworkGraphCollector(reader).collectForRelease(
+    const result = await new TeamworkGraphCollector(reader, noPause).collectForRelease(
       [makeIssue('101', 'PAY-1', [{ id: '900', key: 'EXT-1' }])],
       cloudId,
       false,
@@ -188,7 +205,7 @@ describe('TeamworkGraphCollector bounded collection', () => {
     const issues = Array.from({ length: TEAMWORK_GRAPH_MAX_REQUESTS + 5 }, (_, idx) =>
       makeIssue(String(100 + idx), `PAY-${idx + 1}`),
     );
-    const result = await new TeamworkGraphCollector(reader).collectForRelease(
+    const result = await new TeamworkGraphCollector(reader, noPause).collectForRelease(
       issues,
       cloudId,
       false,
@@ -208,7 +225,7 @@ describe('TeamworkGraphCollector bounded collection', () => {
         data: { jiraWorkItemHierarchy: { pageInfo: { hasNextPage: false }, edges: [] } },
       }),
     };
-    const result = await new TeamworkGraphCollector(reader).collectForRelease(
+    const result = await new TeamworkGraphCollector(reader, noPause).collectForRelease(
       [makeIssue('101', 'PAY-1', [{ id: '999', key: 'SEC-9' }])],
       cloudId,
       false,
@@ -242,7 +259,7 @@ describe('TeamworkGraphCollector bounded collection', () => {
       makeIssue('102', 'PAY-2', [{ id: '902', key: 'EXT-2' }]),
     ];
 
-    const result = await new TeamworkGraphCollector(reader).collectForRelease(
+    const result = await new TeamworkGraphCollector(reader, noPause).collectForRelease(
       issues,
       cloudId,
       false,
@@ -258,7 +275,7 @@ describe('TeamworkGraphCollector bounded collection', () => {
 
   it('returns cloud-id-unavailable when backend cloudId is missing or invalid', async () => {
     const reader: TeamworkGraphReader = { queryHierarchy: vi.fn() };
-    const result = await new TeamworkGraphCollector(reader).collectForRelease(
+    const result = await new TeamworkGraphCollector(reader, noPause).collectForRelease(
       [makeIssue('101', 'PAY-1')],
       'bad',
       false,
@@ -285,13 +302,18 @@ describe('TeamworkGraphCollector bounded collection', () => {
           attemptedAt: collectedAt,
         })
         .mockResolvedValueOnce({
+          state: 'failed',
+          reason: 'graphql-error',
+          attemptedAt: collectedAt,
+        })
+        .mockResolvedValueOnce({
           state: 'available',
           collectedAt,
           data: { jiraWorkItemHierarchy: { pageInfo: { hasNextPage: false }, edges: [] } },
         }),
     };
 
-    const result = await new TeamworkGraphCollector(reader).collectForRelease(
+    const result = await new TeamworkGraphCollector(reader, noPause).collectForRelease(
       [makeIssue('101', 'PAY-122', hints12), makeIssue('102', 'PAY-123')],
       cloudId,
       false,
@@ -339,7 +361,7 @@ describe('TeamworkGraphCollector bounded collection', () => {
       }),
     };
 
-    const result = await new TeamworkGraphCollector(reader).collectForRelease(
+    const result = await new TeamworkGraphCollector(reader, noPause).collectForRelease(
       [
         makeIssue('101', 'PAY-1', [
           { id: '901', key: 'PLAT-1' },
@@ -372,5 +394,134 @@ describe('TeamworkGraphCollector bounded collection', () => {
 
     const source = toTeamworkGraphSourceResult(result);
     expect(source.state).toBe('partial');
+  });
+});
+
+describe('TeamworkGraphCollector retry', () => {
+  const failed = (reason: TeamworkGraphFailureReason = 'graphql-error') => ({
+    state: 'failed' as const,
+    reason,
+    attemptedAt: collectedAt,
+  });
+  const answer = (...edges: unknown[]) => ({
+    state: 'available' as const,
+    collectedAt,
+    data: { jiraWorkItemHierarchy: { pageInfo: { hasNextPage: false }, edges } },
+  });
+  const issues = (count: number) =>
+    Array.from({ length: count }, (_, i) => makeIssue(String(100 + i), `PAY-${i + 1}`));
+  async function collect(
+    reads: Awaited<ReturnType<TeamworkGraphReader['queryHierarchy']>>[],
+    release: ReturnType<typeof makeIssue>[],
+    maxRequests?: number,
+  ) {
+    const queryHierarchy = vi.fn<TeamworkGraphReader['queryHierarchy']>();
+    for (const read of reads) queryHierarchy.mockResolvedValueOnce(read);
+    queryHierarchy.mockResolvedValue(answer());
+    const pause = vi.fn(noPause);
+    const result = await new TeamworkGraphCollector({ queryHierarchy }, pause).collectForRelease(
+      release,
+      cloudId,
+      false,
+      { maxRequests },
+    );
+    if (result.state !== 'completed') throw new Error(result.state);
+    const logs = log.mock.calls.map(([line]) => JSON.parse(String(line)) as unknown);
+    return { result, source: toTeamworkGraphSourceResult(result), queryHierarchy, pause, logs };
+  }
+
+  it('recovers a failed query, keeps its dependency and reports complete coverage', async () => {
+    const { result, source, queryHierarchy, pause, logs } = await collect(
+      [failed(), answer(makeNode('901', 'PLAT-9', 'indeterminate'))],
+      issues(2),
+    );
+    expect(queryHierarchy).toHaveBeenCalledTimes(3);
+    expect(queryHierarchy.mock.calls[1]).toEqual(queryHierarchy.mock.calls[0]);
+    expect(pause.mock.calls).toEqual([[TEAMWORK_GRAPH_RETRY_PAUSE_MS]]);
+    expect(result.fetchedRequests).toBe(3);
+    expect(result.sourceFailures).toBeUndefined();
+    expect(result.dependencyStates).toEqual([
+      expect.objectContaining({ state: 'collected', targetKey: 'PLAT-9', readiness: 'not-ready' }),
+    ]);
+    expect(source.state).toBe('available');
+    expect(logs).toEqual([
+      { event: 'teamwork_graph_retry', query: 1, reason: 'graphql-error', outcome: 'recovered' },
+    ]);
+  });
+
+  it('retries once only, then discloses the failure and reads the other issues', async () => {
+    const { result, source, queryHierarchy, logs } = await collect(
+      [answer(), failed('upstream-error'), failed()],
+      issues(3),
+    );
+    expect(queryHierarchy).toHaveBeenCalledTimes(4);
+    expect(result.sourceFailures).toEqual([
+      expect.objectContaining({ issueKey: 'PAY-2', reason: 'graphql-error' }),
+    ]);
+    expect(source.state).toBe('partial');
+    expect(logs).toEqual([
+      {
+        event: 'teamwork_graph_retry',
+        query: 2,
+        reason: 'upstream-error',
+        outcome: 'failed',
+        retryReason: 'graphql-error',
+      },
+    ]);
+    expect(String(log.mock.calls)).not.toMatch(/PAY|cloud-/);
+  });
+
+  it.each<TeamworkGraphFailureReason>([
+    'authentication-required',
+    'access-denied',
+    'rate-limited',
+    'request-not-allowed',
+    'response-limit',
+    'malformed',
+  ])('does not retry %s', async (reason) => {
+    const { queryHierarchy, pause, logs } = await collect([failed(reason)], issues(1));
+    expect(queryHierarchy).toHaveBeenCalledTimes(1);
+    expect(pause).not.toHaveBeenCalled();
+    expect(logs).toEqual([]);
+  });
+
+  it('counts retries in the request limit and discloses the issue that lost its turn', async () => {
+    const { result, source, queryHierarchy } = await collect(
+      [failed()],
+      issues(TEAMWORK_GRAPH_MAX_REQUESTS),
+    );
+    expect(queryHierarchy).toHaveBeenCalledTimes(TEAMWORK_GRAPH_MAX_REQUESTS);
+    expect(result.fetchedRequests).toBe(TEAMWORK_GRAPH_MAX_REQUESTS);
+    expect(result.uncheckedIssueCount).toBe(1);
+    expect(source.state).toBe('partial');
+  });
+
+  it('does not retry when no request is left', async () => {
+    const { result, queryHierarchy, logs } = await collect([answer(), failed()], issues(2), 2);
+    expect(queryHierarchy).toHaveBeenCalledTimes(2);
+    expect(result.sourceFailures).toHaveLength(1);
+    expect(logs).toEqual([expect.objectContaining({ query: 2, outcome: 'no-requests-left' })]);
+  });
+
+  it('never reports full coverage when a limit left issues or pages unread', async () => {
+    const tooMany = await collect([], issues(TEAMWORK_GRAPH_MAX_REQUESTS + 5));
+    expect(tooMany.result.uncheckedIssueCount).toBe(5);
+    expect(tooMany.source.state).toBe('partial');
+    const report = evaluateReleaseRisk(
+      assembleReleaseContext(blockerContext, { teamworkGraph: tooMany.source }),
+    );
+    expect(report.unavailableSources.find((note) => note.source === 'teamworkGraph')?.message).toBe(
+      'Dependencies of 5 release issues were not fully read.',
+    );
+
+    const morePages = {
+      ...answer(),
+      data: {
+        jiraWorkItemHierarchy: { pageInfo: { hasNextPage: true, endCursor: 'next' }, edges: [] },
+      },
+    };
+    const cutShort = await collect([morePages], issues(1), 1);
+    expect(cutShort.result.uncheckedIssueCount).toBe(1);
+    expect(cutShort.source.state).toBe('partial');
   });
 });

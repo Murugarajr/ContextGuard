@@ -288,4 +288,29 @@ describe('Rovo release report', () => {
     expect(test.facts()).toMatchObject({ issues: 2 });
     expect(result.message).toContain('Jira issues after the first 2');
   });
+
+  it.each([
+    [1, 'available', false],
+    [2, 'partial', true],
+  ])(
+    'when a dependency query fails %i time(s), coverage is %s',
+    async (failures, state, disclosed) => {
+      const info = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      try {
+        const test = setup();
+        for (let i = 0; i < failures; i++)
+          vi.mocked(test.graph.queryHierarchy).mockResolvedValueOnce({
+            state: 'failed',
+            reason: 'graphql-error',
+            attemptedAt: '2026-12-12T12:00:00.000Z',
+          });
+        const result = await test.run(ask, context);
+        expect(result.state).toBe('report');
+        expect(test.facts()).toMatchObject({ dependencies: state });
+        expect(result.message.includes('some dependencies')).toBe(disclosed);
+      } finally {
+        info.mockRestore();
+      }
+    },
+  );
 });
