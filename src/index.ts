@@ -11,16 +11,13 @@ import { ReleaseSnapshotService } from './backend/storage/snapshotService';
 import { kvsSnapshotStore } from './backend/storage/kvsSnapshotStore';
 import { createSemanticClaimHandlers } from './backend/resolvers/semanticClaims.resolver';
 import { createForgeLlmClaimModel } from './backend/ai/forgeLlmClaimModel';
-import { createConnectionStub } from './backend/rovo/connectionStub';
+import { createReleaseReport } from './backend/rovo/releaseReport';
 
 const resolver = new Resolver();
 const collector = new JiraReleaseCollector(jiraReader);
 const confluence = new ConfluenceCollector(confluenceReader, confluenceConnection);
-const handlers = createContextHandlers(
-  collector,
-  confluence,
-  new TeamworkGraphCollector(teamworkGraphReader),
-);
+const teamworkGraph = new TeamworkGraphCollector(teamworkGraphReader);
+const handlers = createContextHandlers(collector, confluence, teamworkGraph);
 // Increment 2 (D1/D9): Forge LLMs, claude-haiku-5-5. D8: enabled only in the DEVELOPMENT
 // environment, on synthetic data, until data handling is confirmed in writing; elsewhere it
 // reports "not configured" and reads or sends nothing.
@@ -40,5 +37,10 @@ resolver.define('compareSnapshot', snapshots.compareSnapshot);
 resolver.define('compareSnapshots', snapshots.compareSnapshots);
 resolver.define('deleteSnapshot', snapshots.deleteSnapshot);
 export const handler = resolver.getDefinitions();
-// Rovo agent, Day 1 stub: fixed text plus one harmless read as the invoking user.
-export const rovoConnectionCheck = createConnectionStub();
+// Rovo agent action: read-only, as the invoking user, with the panel's own rules and score.
+export const rovoReleaseReport = createReleaseReport({
+  jira: jiraReader,
+  collector,
+  confluence,
+  teamworkGraph,
+});
