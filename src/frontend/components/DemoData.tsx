@@ -26,6 +26,8 @@ const BLOCKED: Record<DemoBlockedReason, string> = {
   'no-issue-permission': 'You don’t have permission to create issues in this project.',
   'no-link-permission': 'You don’t have permission to link issues in this project.',
   'no-blocks-link': 'This Jira site has no “is blocked by” link type, which the demo needs.',
+  'releases-off':
+    'This project doesn’t use releases yet, and the demo needs them. Add Releases, then try again:',
   'unsuitable-issue-types':
     'This project’s issue types don’t fit the demo data. Try another project.',
   'site-unavailable': 'Jira didn’t return its site address, which the demo needs. Try again.',
@@ -197,6 +199,16 @@ export function DemoData({
       {check?.state === 'blocked' && (
         <div role="alert">
           <p className="error-text">Nothing was created. {BLOCKED[check.reason]}</p>
+          {check.reason === 'releases-off' && (
+            <>
+              <ol aria-label="Add Releases">
+                <li>In the row of tabs at the top of this project, select +.</li>
+                <li>Choose Releases, then Add to navigation.</li>
+                <li>Come back to ContextGuard and select Set up demo data.</li>
+              </ol>
+              <p>If you can’t add Releases, try a company-managed software project.</p>
+            </>
+          )}
           {check.fields && (
             <ul>
               {check.fields.map((field) => (

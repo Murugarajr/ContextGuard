@@ -124,6 +124,19 @@ describe('demo data panel', () => {
     ).toContain('50 / 100');
   });
 
+  it('explains how to add Releases when the project does not use them', async () => {
+    check = { state: 'blocked', reason: 'releases-off' };
+    await start();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Nothing was created.');
+    expect(
+      within(within(alert).getByRole('list', { name: 'Add Releases' })).getAllByRole('listitem'),
+    ).toHaveLength(3);
+    check = ready;
+    await userEvent.click(button('Set up demo data'));
+    expect(await screen.findByRole('region', { name: 'Confirm demo data' })).toBeTruthy();
+  });
+
   it('explains what blocks it, including the fields', async () => {
     check = { state: 'blocked', reason: 'unsuitable-issue-types', fields: ['Team is required'] };
     await start();

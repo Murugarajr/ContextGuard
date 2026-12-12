@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-12. **Deadline:** 22 December 2026, 12:00 PM PST.
 
-**Status:** the app works on development version `7.0.0`. It is not ready to submit: production `2.0.0` is deployed and has an installation link, but is not installed or tested on any site, and the video and Devpost entry are open (see [Still to do](#still-to-do)).
+**Status:** the app works on development version `7.0.0`. It is not ready to submit: production `2.0.0` is deployed, and its panel and demo data passed on a clean site; its Rovo agent is untested, and the video and Devpost entry are open (see [Still to do](#still-to-do)).
 
 ## What it is
 
@@ -77,14 +77,16 @@ Start a new Rovo chat after any change in Jira, because Rovo may reuse its previ
 **Blocking**
 
 - [ ] **Confirm the rules** on the Devpost page, including repository access and your own eligibility.
-- [ ] **Sharing link and clean-site test.** Production `2.0.0` was deployed on 2026-12-12. Sharing with anyone was turned on the same day. Copy the link from **Distribution** in the Atlassian developer console, and don't put it in this repository. The install page shows the [privacy policy](https://github.com/Murugarajr/contextguard-support/blob/main/PRIVACY.md) and a public support page. Still needed: install from the link on a clean site and test the panel, demo data and Rovo.
+- [x] **Sharing link and clean-site test.** Production `2.0.0` was deployed on 2026-12-12. Sharing with anyone was turned on the same day. Copy the link from **Distribution** in the Atlassian developer console, and don't put it in this repository. The install page shows the [privacy policy](https://github.com/Murugarajr/contextguard-support/blob/main/PRIVACY.md) and a public support page. The panel and demo data passed on a clean site the same day ([results](docs/DEMO_DATA_PLAN.md)).
+- [ ] **Deploy the clean-site fixes.** The panel now explains how to add Releases and hides the AI section where AI is off. Built, not deployed.
+- [ ] **Test the Rovo agent in production.** It needs a site with Rovo, which the Jira Free plan does not include.
 - [x] **Allow the Rovo agent outside development (decision R4).** Done in `6.8.0`; not yet run outside development.
 - [x] **Useful results on a judge's site.** The sample projects only show missing acceptance criteria, so the panel can create a demo release that shows four kinds of risk. It passed on `one-atlas-mynq` ([results](docs/DEMO_DATA_PLAN.md)). The person clicking must be a project or Jira admin.
 - [ ] **AI panel (decision D8).** It is off in production. Either keep it out of the video, because judges could not reproduce it, or enable it after Atlassian answers the [data-handling questions](docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md), which have not been sent. Forge LLM usage is billed to the developer.
 
 **Assets**
 
-- [ ] Installation instructions for judges, tested on a clean site
+- [ ] Installation instructions for judges. Include: have at least one Confluence space, add Releases if the project doesn't have it, and use a paid plan or trial for Rovo
 - [ ] Public YouTube demo video
 - [ ] Devpost description, category, bonus choice and explanation of how the app uses Forge
 - [ ] Screenshots

@@ -7,6 +7,7 @@ export type DemoBlockedReason =
   | 'no-issue-permission'
   | 'no-link-permission'
   | 'no-blocks-link'
+  | 'releases-off'
   | 'unsuitable-issue-types'
   | 'site-unavailable';
 

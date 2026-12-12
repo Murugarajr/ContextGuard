@@ -160,6 +160,13 @@ describe('checking a project for demo data', () => {
     });
   });
 
+  it('says releases are off when only the Fix versions field is missing', async () => {
+    const { service, client, writes } = setup();
+    client.fields.mockResolvedValue(usable.filter((item) => item.id !== 'fixVersions'));
+    expect(await service.create('100', '77')).toEqual({ state: 'blocked', reason: 'releases-off' });
+    expect(writes()).toBe(0);
+  });
+
   it('ignores required fields that Jira fills in itself', async () => {
     const { service, client } = setup();
     client.fields.mockResolvedValue([

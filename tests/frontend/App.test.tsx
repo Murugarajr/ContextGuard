@@ -1064,6 +1064,7 @@ describe('project page', () => {
       .mockResolvedValueOnce(options)
       .mockResolvedValueOnce({ ok: true, data: page1 })
       .mockResolvedValueOnce(confluenceResponse)
+      .mockResolvedValueOnce({ ok: true, data: { state: 'not-configured' } })
       .mockResolvedValueOnce({ ok: true, data: page2 });
 
     render(<App />);
@@ -1279,6 +1280,28 @@ describe('project page', () => {
       } finally {
         windowScrollTo.mockRestore();
       }
+    });
+
+    it.each([
+      ['configured', 1],
+      ['not-configured', 0],
+    ])('with AI %s, shows %i AI sections after pages are collected', async (state, count) => {
+      vi.mocked(invoke)
+        .mockResolvedValueOnce(options)
+        .mockResolvedValueOnce(
+          pageWith([releaseIssue('201', 'PAY-201', 'done', '2026-12-08T18:54:13.304Z')]),
+        )
+        .mockResolvedValueOnce(
+          confluenceFor([{ id: '201', key: 'PAY-201' }], '2026-12-08T18:54:42.979Z', 3),
+        )
+        .mockResolvedValueOnce({ ok: true, data: { state, promptVersion: 'v' } });
+      await collect();
+      await waitFor(() => {
+        expect(invoke).toHaveBeenLastCalledWith('getClaimAnalysisStatus', {});
+        expect(screen.queryAllByRole('button', { name: 'Analyze decision claims' })).toHaveLength(
+          count,
+        );
+      });
     });
 
     it('keeps "No stale requirement pages detected" only when nothing matched', async () => {

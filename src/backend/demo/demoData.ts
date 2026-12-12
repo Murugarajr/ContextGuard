@@ -67,6 +67,7 @@ export class DemoDataService {
     if (!linkType) return { stop: blocked('no-blocks-link') };
 
     const issueType = await this.suitableIssueType(projectId);
+    if ('releasesOff' in issueType) return { stop: blocked('releases-off') };
     if ('problems' in issueType)
       return { stop: blocked('unsuitable-issue-types', issueType.problems) };
 
@@ -98,11 +99,12 @@ export class DemoDataService {
   /** The first standard issue type that accepts our fields and requires nothing else. */
   private async suitableIssueType(
     projectId: string,
-  ): Promise<{ id: string; name: string } | { problems: string[] }> {
+  ): Promise<{ id: string; name: string } | { releasesOff: true } | { problems: string[] }> {
     const types = (await this.client.issueTypes(projectId))
       .filter((type) => type.id && type.hierarchyLevel === 0)
       .sort((a, b) => Number(b.name === 'Task') - Number(a.name === 'Task'));
     let problems: string[] | undefined;
+    let releasesOff = false;
     for (const type of types.slice(0, MAX_ISSUE_TYPES)) {
       const fields = await this.client.fields(projectId, type.id);
       const available = new Set(fields.map((field) => field.id));
@@ -115,8 +117,11 @@ export class DemoDataService {
           .map((field) => `${field.name || field.id} is required`),
       ];
       if (found.length === 0) return { id: type.id, name: type.name };
+      // New team-managed projects have no Fix versions field until Releases is added.
+      if (found.length === 1 && !available.has('fixVersions')) releasesOff = true;
       problems ??= found;
     }
+    if (releasesOff) return { releasesOff };
     return { problems: problems ?? ['No standard issue type is available'] };
   }
 

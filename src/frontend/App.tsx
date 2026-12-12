@@ -11,6 +11,7 @@ import { RiskCard } from './components/RiskCard';
 import { SuppressedStaleMatches } from './components/SuppressedStaleMatches';
 import { ReleaseSelector } from './components/ReleaseSelector';
 import { ReleaseSnapshots } from './components/ReleaseSnapshots';
+import { useAiPanelAvailable } from './hooks/useAiPanelAvailable';
 import { useReleaseContext } from './hooks/useReleaseContext';
 import { useReleaseConfluence } from './hooks/useReleaseConfluence';
 import { useReleaseDependencies } from './hooks/useReleaseDependencies';
@@ -205,6 +206,7 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
   }, []);
   const visibleData = context.data;
   const confluence = useReleaseConfluence(release, visibleData?.coverage.firstCollectedAt ?? '');
+  const aiAvailable = useAiPanelAvailable(confluence.result?.state === 'completed');
   const dependencies = useReleaseDependencies(
     release,
     visibleData?.coverage.firstCollectedAt ?? '',
@@ -469,7 +471,7 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
               openEvidence={openIssue}
             />
           )}
-          {riskReport && (
+          {riskReport && aiAvailable && (
             <SemanticClaimCandidates
               release={release}
               resetKey={visibleData.coverage.firstCollectedAt}

@@ -9,7 +9,7 @@ It is an Atlassian Forge app with two ways in:
 
 ## Current status
 
-Development version **7.0.0** is installed on one development site, and **6.8.0** on another, both for Jira and Confluence. Production **2.0.0** has the same code but is not installed or tested on any site yet, and there is no Marketplace listing. The live checks behind each feature are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+Development version **7.0.0** is installed on one development site, and **6.8.0** on another, both for Jira and Confluence. Production **2.0.0** has the same code; its panel and demo data were tested on a clean site, but its Rovo agent has not been tested. There is no Marketplace listing. The live checks behind each feature are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
 
 ## What it checks
 
@@ -33,7 +33,7 @@ Evidence that is missing, denied, failed or over a limit is listed as **not eval
 - **Confluence evidence:** collects up to 5 pages linked from the release's issue descriptions, with their version history.
 - **Dependencies:** finds "blocked by" issues outside the release through Teamwork Graph, up to 10. A failed query is retried once.
 - **Decision drift:** finds superseded decisions and pages changed after work started, using fixed rules. It does not compare meaning.
-- **AI claim candidates (development only):** on request, Claude Haiku 5.5 through Forge LLMs extracts decisions and requirements from the collected pages and flags possible conflicts with linked issues. Each candidate must quote its source word for word, is labelled as AI-generated, and never changes the score.
+- **AI claim candidates (development only, hidden elsewhere):** after Confluence pages are collected, and on request, Claude Haiku 5.5 through Forge LLMs extracts decisions and requirements from the collected pages and flags possible conflicts with linked issues. Each candidate must quote its source word for word, is labelled as AI-generated, and never changes the score.
 - **Release snapshots:** save, view, compare and delete copies of a release's issue list. They expire after 90 days.
 - **Rovo agent:** reports the score, the top five risks, links and what was not checked. It asks when the project or release is unclear, and never says a release is safe to ship.
 
@@ -85,7 +85,9 @@ npm run forge:install   # Installs on contextguard-dev.atlassian.net
 
 [manifest.yml](manifest.yml) contains this project's registered app ID. To deploy your own copy, run `npx forge register` first, then `npx forge install` with your own site. Install for Jira, then for Confluence if you want page checks and the agent in Confluence.
 
-In Jira, open a software project and choose **ContextGuard** in the project navigation. In Rovo, choose the **ContextGuard** agent.
+In Jira, open a software project and choose **ContextGuard** in the project navigation. In Rovo, choose the **ContextGuard** agent. Rovo needs a paid Jira plan or a trial of one; the Free plan does not include it.
+
+The demo data needs Jira's Releases feature. If a project doesn't have it, select **+** in the project's tabs, then **Releases** and **Add to navigation**.
 
 ## Permissions and privacy
 

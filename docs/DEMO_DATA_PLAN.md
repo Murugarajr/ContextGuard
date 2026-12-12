@@ -74,15 +74,15 @@ There is no delete button. Deleting needs two more scopes, and some projects lim
 
 ## 7. Schedule
 
-| Date       | Step                                                                                                                   |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------- |
-| 13 Dec     | Decisions. Then a trial on `one-atlas-mynq`: create one link by hand and time how long Teamwork Graph takes to show it |
-| 14–15 Dec  | Build the button and tests. `npm run check` and Forge lint pass                                                        |
-| 16 Dec     | Deploy to development, approve the new scopes, run the live checks                                                     |
-| **16 Dec** | **Cut-off: if the live checks have not passed by the end of the day, switch to the fallback**                          |
-| 17 Dec     | Deploy to production (`2.0.0`) and create the installation link (both done 12 Dec), then test it on a clean site       |
-| 18–19 Dec  | Record the video and take screenshots                                                                                  |
-| 20–21 Dec  | Finish and submit the entry, a day before the deadline                                                                 |
+| Date       | Step                                                                                                                           |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 13 Dec     | Decisions. Then a trial on `one-atlas-mynq`: create one link by hand and time how long Teamwork Graph takes to show it         |
+| 14–15 Dec  | Build the button and tests. `npm run check` and Forge lint pass                                                                |
+| 16 Dec     | Deploy to development, approve the new scopes, run the live checks                                                             |
+| **16 Dec** | **Cut-off: if the live checks have not passed by the end of the day, switch to the fallback**                                  |
+| 17 Dec     | Deploy to production (`2.0.0`) and create the installation link (both done 12 Dec), then test it on a clean site (done 12 Dec) |
+| 18–19 Dec  | Record the video and take screenshots                                                                                          |
+| 20–21 Dec  | Finish and submit the entry, a day before the deadline                                                                         |
 
 Each deploy, permission approval and write to a live site needs your approval first.
 
@@ -110,7 +110,15 @@ New links appear fast enough for the button. A third link timing (0.4 s) was dis
 | Second click                              | Pass. Offered the existing release; a Jira search confirmed nothing was added                      |
 | Every item carries the demo name or label | Pass                                                                                               |
 | Cancel, no permission, and no Confluence  | Not checked live. Covered by automated tests                                                       |
-| A clean site without our test data        | Not checked. Needs the production link                                                             |
+| A clean site without our test data        | Pass on production `2.0.0` (below)                                                                 |
+
+### Clean site (production `2.0.0`, `anh-the`, Jira Free plan, 2026-12-12)
+
+The user installed the app from the installation link and ran the demo. Jira and Confluence both connected, all seven items were created, and the panel scored 35 with the same four findings. It also showed three problems:
+
+1. **The demo was blocked at first with "Fix versions is not available".** A new project may not have Jira's Releases feature. Adding it fixed this: **+** in the project's tabs, **Releases**, **Add to navigation**. The next version explains these steps in the panel.
+2. **The AI section showed a button that cannot work in production.** The backend refuses before reading or sending anything, so no data was at risk. The next version hides the section where AI is off.
+3. **There was no Rovo.** Atlassian says the [Free plan does not include it](https://www.atlassian.com/software/jira/pricing). The agent is still untested in production.
 
 ## 8. Decisions
 
