@@ -1,6 +1,6 @@
 # Demo data button (plan)
 
-**Status 2026-12-12:** approved as recommended (B1 to B5). Nothing is built yet.
+**Status 2026-12-12:** approved as recommended (B1 to B5). The timing test passed (section 7). Nothing is built yet.
 
 ## 1. Goal
 
@@ -54,7 +54,7 @@ ContextGuard only reads Jira and Confluence today. The button needs five more sc
 
 - **Admins must approve it.** Forge lint accepts these scopes and marks the change as a major version. Both current sites need to approve the upgrade. A new install approves everything once.
 - **These scopes are broader than the button.** `write:jira-work` also allows editing and deleting issues. Our code will contain only the create calls listed above, and a test will check that.
-- **The user needs "Administer Projects"** in the open project, because Jira requires it to create a release. The button explains this if they don't have it.
+- **The user must be a project admin or a Jira admin,** because Jira requires one of those to create a release. The button checks for either and explains this if they have neither.
 
 ## 5. Removing the demo data
 
@@ -62,13 +62,13 @@ There is no delete button. Deleting needs two more scopes, and some projects lim
 
 ## 6. Risks
 
-| Risk                                                                  | Response                                                                                                                                    |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Teamwork Graph may take time to show a new link. The delay is unknown | Measure it on day 1. Until it appears, the dependency is listed as not checked and the score is 55. The panel says to collect again shortly |
-| A project may have required fields or lack the needed ones            | Check before creating anything, and name the field that stops it                                                                            |
-| Judges may not be project admins                                      | Unconfirmed. Setup steps suggest using a project they administer                                                                            |
-| Write access weakens the "read only" message                          | The README says exactly what is written and when. The agent stays read-only                                                                 |
-| It takes time from the video and the entry                            | The cut-off in section 7                                                                                                                    |
+| Risk                                                       | Response                                                                                                                                                        |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Teamwork Graph may show a new link late                    | Measured at under 3 seconds, twice. If it is ever slower, the dependency is listed as not checked, the score is 55, and the panel says to collect again shortly |
+| A project may have required fields or lack the needed ones | Check before creating anything, and name the field that stops it                                                                                                |
+| Judges may not be project or Jira admins                   | Unconfirmed for their sites. On `one-atlas-mynq` our account is a Jira admin, and a project admin in 4 of 6 software projects                                   |
+| Write access weakens the "read only" message               | The README says exactly what is written and when. The agent stays read-only                                                                                     |
+| It takes time from the video and the entry                 | The cut-off in section 7                                                                                                                                        |
 
 **Fallback: a built-in sample release.** The panel would run the same rules on fictional evidence stored in the app. It needs no new permissions or cleanup and works on any site. Its evidence links would not open real issues, and it would not show ContextGuard reading live data.
 
@@ -85,6 +85,18 @@ There is no delete button. Deleting needs two more scopes, and some projects lim
 | 20–21 Dec  | Finish and submit the entry, a day before the deadline                                                                 |
 
 Each deploy, permission approval and write to a live site needs your approval first.
+
+### Timing test (`one-atlas-mynq`, 2026-12-12)
+
+Two temporary issues were created outside the v4.2 release, PAY-4 blocked by PAY-5, and the app's own dependency query was repeated until the change appeared.
+
+| Change                  | Time until Teamwork Graph showed it               |
+| ----------------------- | ------------------------------------------------- |
+| Link added              | 2.9 s and 1.6 s                                   |
+| Blocking issue set Done | 0.4 s                                             |
+| Link removed            | 4.7 s once; still shown after 60 s the other time |
+
+New links appear fast enough for the button. A third link timing (0.4 s) was discarded because the old link was still showing. The slow removal affects ContextGuard in general: it can report a dependency for a minute or more after its link is removed.
 
 **Live checks:** a clean run scores 35 in the panel and in Rovo; a second click creates nothing; cancelling creates nothing; a user without permission gets a clear message; a site without Confluence still works; every created item carries the demo name or label.
 

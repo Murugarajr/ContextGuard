@@ -92,4 +92,4 @@ Start a new Rovo chat after any change in Jira, because Rovo may reuse its previ
 
 **Cleanup**
 
-- [ ] Delete the test issue PAY-3 from Atlas Payments. Jira refused the automated delete.
+- [ ] Delete the test issues PAY-3, PAY-4 and PAY-5 from Atlas Payments. Our account lacks the project's "Delete issues" permission.

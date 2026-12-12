@@ -131,6 +131,7 @@ This data is on the second development site and is synthetic. The agent does not
 - **Coverage:** up to 100 issues, 5 Confluence pages, 10 dependencies and 15 Teamwork Graph requests per check. Only pages linked from issue descriptions are found.
 - **Bitbucket is not connected,** so every assessment is partial and says so.
 - **Teamwork Graph errors:** Atlassian's service sometimes fails a query. In 10 live Rovo reports, 3 had an error and all 3 recovered on retry. If the retry also fails, the reply says some dependencies were not checked.
+- **Removed links:** Teamwork Graph can keep showing a dependency for a minute or more after its link is removed in Jira.
 - **Rovo follow-ups:** Rovo may answer a follow-up from its previous reply. Start a new chat after changing something in Jira.
 - **Rovo agent:** works with fix versions, not epics.
 
