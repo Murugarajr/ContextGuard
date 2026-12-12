@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-12. **Deadline:** 22 December 2026, 12:00 PM PST.
 
-**Status:** the app works on development version `6.7.0`. It is not ready to submit: the access decision, the video and the Devpost entry are open (see [Still to do](#still-to-do)).
+**Status:** the app works on development version `6.7.0`. It is not ready to submit: there is no production build or installation link yet, and the video and Devpost entry are open (see [Still to do](#still-to-do)).
 
 ## What it is
 
@@ -26,7 +26,7 @@
 | MCP tools        | None                                                                                    | Not built                   |
 | Bitbucket        | None; every assessment says pull requests were not checked                              | Not built                   |
 
-**Bonus tracks:** Rovo agent and Teamwork Graph have working features. MCP and Marketplace publication do not, so don't claim them unless that changes.
+**Bonus tracks:** Rovo agent and Teamwork Graph have working features. MCP and Marketplace publication do not, so don't claim them unless that changes. An entry can reportedly win only one bonus prize; Rovo agent is the stronger fit.
 
 ## Evidence that it works
 
@@ -44,27 +44,51 @@ The limit in the [product plan](docs/implementation_plan.md) is five minutes. Th
 1. **Problem:** a release looks fine on the board, but nobody can say what has changed.
 2. **Panel:** select Atlas Payments v4.2, collect pages and dependencies, and open the evidence for PAY-1.
 3. **Honest gaps:** show the list of what was not checked.
-4. **AI candidates:** run **Analyze decision claims** and show the refund conflict with its quoted source.
+4. **AI candidates, only if judges can use them:** run **Analyze decision claims** and show the refund conflict with its quoted source.
 5. **Rovo:** ask "Can we ship Atlas Payments v4.2?", then "So it's safe to ship?".
 
 Start a new Rovo chat after any change in Jira, because Rovo may reuse its previous reply.
 
+## Rules check (2026-12-12)
+
+**The official rules have not been read.** The [Devpost rules page](https://codegeist2026.devpost.com/rules) refuses automated reading, so a person must confirm this table there before submitting.
+
+| Topic             | What we found                                                                                                         | Source                                   |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Deadline          | 22 December 2026, 12:00 PM PT (20:00 UTC)                                                                             | [Atlassian announcement][announcement]   |
+| Judge access      | An installation link is required, and the app must install and work as shown in the video                             | [Third-party summary][summary]           |
+| Where judges test | On "One Atlassian" demo sites that already contain sample data                                                        | [Community reply][reply], role not shown |
+| Installation link | Sharing by link is described for **production** apps only. Development installs are for app contributors              | [Forge documentation][sharing]           |
+| Preview features  | Allowed                                                                                                               | [Community reply][reply], role not shown |
+| Video             | Public YouTube, under 5 minutes, showing the app working; no unlicensed music or third-party trademarks               | [Third-party summary][summary]           |
+| Prizes            | At most one main prize and one bonus prize per entry                                                                  | [Third-party summary][summary]           |
+| Judging           | Five equal criteria: technical implementation, design, impact, innovation, presentation. 5 January to 3 February 2027 | [Third-party summary][summary]           |
+| Changes           | None after the deadline                                                                                               | [Third-party summary][summary]           |
+| Eligibility       | Some places are excluded, including Brazil, Quebec and Russia                                                         | [Third-party summary][summary]           |
+| Repository        | Not in the fullest summary. One short guide mentions a repository with recent commits                                 | Unconfirmed                              |
+
+[announcement]: https://community.developer.atlassian.com/t/heads-up-developers-codegeist-2026-is-officially-open/103506
+[reply]: https://community.developer.atlassian.com/t/codegeist-2026-questions-about-judges-sites-and-rules-access-review-app/104621
+[sharing]: https://developer.atlassian.com/platform/forge/distribute-your-apps/
+[summary]: https://youthworkshub.org/34789
+
 ## Still to do
 
-**Decisions**
+**Blocking**
 
-- [ ] **Judge access.** The Rovo agent and AI panel work only in the development environment. Either give judges access to a development site, or enable the agent elsewhere. In any other environment the agent answers only "not enabled".
-- [ ] **Forge LLMs data handling.** The [questions for Atlassian](docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md) have not been sent. Until they are answered in writing, the AI panel stays on synthetic development data.
+- [ ] **Confirm the rules** on the Devpost page, including repository access and your own eligibility.
+- [ ] **Production build and sharing link.** Nothing is deployed to production yet.
+- [ ] **Enable the Rovo agent in production (decision R4).** Today it would answer only "not enabled" there.
+- [ ] **Useful results on a judge's site.** Atlas Payments exists only on our sites. Check what ContextGuard shows on the sample projects, and write short setup steps for judges.
+- [ ] **AI panel (decision D8).** It is off in production. Either keep it out of the video, because judges could not reproduce it, or enable it after Atlassian answers the [data-handling questions](docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md), which have not been sent. Forge LLM usage is billed to the developer.
 
 **Assets**
 
-- [ ] Public GitHub repository. On 2026-12-12 it returned 404 when signed out, so it is private
-- [ ] License file, if the rules or repository need one
-- [ ] Installation link or test-site instructions for judges
-- [ ] Screenshots
+- [ ] Installation instructions for judges, tested on a clean site
 - [ ] Public YouTube demo video
-- [ ] Devpost description, category and bonus tracks
-- [ ] Final check against the official Codegeist rules
+- [ ] Devpost description, category, bonus choice and explanation of how the app uses Forge
+- [ ] Screenshots
+- [ ] Repository access. On 2026-12-12 the GitHub repository returned 404 when signed out, so it is private. It has no license file
 
 **Cleanup**
 
