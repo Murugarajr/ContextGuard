@@ -8,7 +8,7 @@
 
 **Alternatives:** Changing only the prompt was rejected: it already describes this split and Rovo did not follow it.
 
-**Consequences:** Not deployed or checked live yet. If a different project's page is open, that project is still used; the reply names it and offers its releases.
+**Consequences:** Deployed to development as `6.8.0`, where the project fix passed 3 of 3 live tries. Not yet run outside development. If a different project's page is open, that project is still used; the reply names it and offers its releases.
 
 ## 2026-12-12 — Retry a failed Teamwork Graph query once and disclose unread issues
 

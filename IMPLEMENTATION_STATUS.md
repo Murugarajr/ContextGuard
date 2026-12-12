@@ -4,7 +4,7 @@ Updated: 2026-12-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
-## Phase 5 Rovo agent: release-readiness report and dependency retry — deployed to development (`6.6.0`, `6.7.0`) and live-verified — 2026-12-12
+## Phase 5 Rovo agent: release-readiness report and dependency retry — deployed to development (`6.6.0` to `6.8.0`) and live-verified — 2026-12-12
 
 The Rovo agent answers release questions through one read-only action, `get-release-risk-report`, with the panel's own collectors, rules and score. The plan, decisions R1 to R4 and live results are in [docs/PHASE5_ROVO_ACTION_PLAN.md](docs/PHASE5_ROVO_ACTION_PLAN.md). Scopes are unchanged. Both `one-atlas-mynq.atlassian.net` and `contextguard-dev.atlassian.net` are on major 6, Up-to-date; the live checks below ran on `one-atlas-mynq`.
 
@@ -23,12 +23,14 @@ The Rovo agent answers release questions through one read-only action, `get-rele
 - **Related fix:** issues and result pages left unread by a limit are now counted and make the source partial. They were previously reported as fully checked.
 - **Live result:** 10 of 10 Rovo reports had complete dependencies. 3 had the error (query 2 once, query 1 twice) and all 3 recovered. Reports took 2.5 to 3.8 s. The sample is small, so a double failure is still possible.
 
-**After `6.7.0` (not deployed):**
+**`6.8.0` (commit `c38fa0f`):**
 
 - The unused connection-check stub and its test are removed.
 - The Rovo report no longer depends on the environment (R4). AI claim candidates remain development-only, and the reply mentions the AI panel only where it is on.
 - A project named at the start of the release text, such as "Mobile Dev Version 1.0", is recognised.
 - `npm run check` passes with 990 tests in 63 files, and Forge lint reports no issues.
+- **Live result:** "Can we ship Mobile Dev Version 1.0?" failed 3 of 3 times on `6.7.0` and worked 3 of 3 times on `6.8.0` (60 / 100, 2.4 to 2.8 s). Atlas Payments v4.2 is still 70 / 100, and "Is Version 1.0 ready?" still asks for the project.
+- **Not verified live:** the agent and its changed closing line outside development, because nothing is deployed there.
 
 **Sample projects on `one-atlas-mynq` (live on `6.7.0`, read only):**
 

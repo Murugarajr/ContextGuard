@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-12. **Deadline:** 22 December 2026, 12:00 PM PST.
 
-**Status:** the app works on development version `6.7.0`. It is not ready to submit: there is no production build or installation link yet, and the video and Devpost entry are open (see [Still to do](#still-to-do)).
+**Status:** the app works on development version `6.8.0`. It is not ready to submit: there is no production build or installation link yet, and the video and Devpost entry are open (see [Still to do](#still-to-do)).
 
 ## What it is
 
@@ -78,7 +78,7 @@ Start a new Rovo chat after any change in Jira, because Rovo may reuse its previ
 
 - [ ] **Confirm the rules** on the Devpost page, including repository access and your own eligibility.
 - [ ] **Production build and sharing link.** Nothing is deployed to production yet.
-- [x] **Allow the Rovo agent outside development (decision R4).** Done in code; not deployed or checked live.
+- [x] **Allow the Rovo agent outside development (decision R4).** Done in `6.8.0`; not yet run outside development.
 - [ ] **Useful results on a judge's site.** Atlas Payments exists only on our sites. On the sample projects ContextGuard works, but every risk it finds is "missing acceptance criteria" (Mobile Dev Version 1.0: 60 / 100). Judges need demo data to see blockers, dependencies and decision drift.
 - [ ] **AI panel (decision D8).** It is off in production. Either keep it out of the video, because judges could not reproduce it, or enable it after Atlassian answers the [data-handling questions](docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md), which have not been sent. Forge LLM usage is billed to the developer.
 

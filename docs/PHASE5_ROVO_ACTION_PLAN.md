@@ -1,6 +1,6 @@
 # Phase 5: Rovo release-readiness action (plan)
 
-**Status 2026-12-12:** complete. R4 is settled in code but not deployed (section 8). Version 6.7.0 is on development, all six live checks passed (section 7), and the connection-check stub is removed from the code.
+**Status 2026-12-12:** complete. R4 is settled (section 8). Version 6.8.0 is on development, all six live checks passed (section 7), and the connection-check stub is removed from the code.
 
 ## 1. Goal
 
@@ -124,12 +124,12 @@ Two observations:
 
 ## 8. Decisions
 
-| #   | Question                                            | Recommendation                                                                                                                      |
-| --- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| R1  | Use one action instead of the spec's separate ones? | **Yes.**                                                                                                                            |
-| R2  | Show a "Not ready" or "Needs review" headline?      | **Yes**, from the fixed rules above. The panel shows only a score today, so this is new wording.                                    |
-| R3  | Leave AI claim candidates out?                      | **Yes.** They add a second model call, and data-handling terms are still unconfirmed (D8).                                          |
-| R4  | Keep the agent limited to the development build?    | **Settled 2026-12-12: no.** The agent may answer in every environment. AI claim candidates stay development-only. Not deployed yet. |
+| #   | Question                                            | Recommendation                                                                                                                                                 |
+| --- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1  | Use one action instead of the spec's separate ones? | **Yes.**                                                                                                                                                       |
+| R2  | Show a "Not ready" or "Needs review" headline?      | **Yes**, from the fixed rules above. The panel shows only a score today, so this is new wording.                                                               |
+| R3  | Leave AI claim candidates out?                      | **Yes.** They add a second model call, and data-handling terms are still unconfirmed (D8).                                                                     |
+| R4  | Keep the agent limited to the development build?    | **Settled 2026-12-12: no.** The agent may answer in every environment. AI claim candidates stay development-only. Nothing is deployed outside development yet. |
 
 ## 9. Risks
 
