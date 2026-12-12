@@ -4,9 +4,9 @@ Updated: 2026-12-12. Specifications: `docs/implementation_plan.md` and `docs/cod
 
 Work proceeds in phase order. A phase is complete only after its acceptance criteria have been verified; local checks do not substitute for a deployed-site check.
 
-## Phase 4 semantic claims: clear stale results on evidence change — prepared locally, not deployed — 2026-12-12
+## Phase 4 semantic claims: clear stale results on evidence change — deployed to development (`6.2.0`) and live-verified — 2026-12-12
 
-Fixes the limitation recorded in the `6.1.0` re-verification: semantic results from an earlier run stayed visible after a Confluence refresh until the next run, so model output could look as if it described the current page version. This is a frontend-only change, so it needs no new scopes. `manifest.yml`, scopes, dependencies, the development-only guard (D8), deployment configuration and the synthetic-data restriction are unchanged. Nothing was deployed or pushed, and no model calls were made.
+Fixes the limitation recorded in the `6.1.0` re-verification: semantic results from an earlier run stayed visible after a Confluence refresh until the next run, so model output could look as if it described the current page version. This is a frontend-only change, so it needs no new scopes. `manifest.yml`, scopes, dependencies, the development-only guard (D8), deployment configuration and the synthetic-data restriction are unchanged. Committed as `9011f07`, deployed to `development` as **6.2.0** and live-verified on fresh synthetic data (see `6.2.0` live verification below). No model calls were made while preparing the change.
 
 **Behaviour: results are cleared outright, with a one-line notice.**
 
@@ -61,7 +61,7 @@ Fixes the limitation recorded in the `6.1.0` re-verification: semantic results f
 
 `npm run lint`, `format:check`, `test`, `build` and `check` pass.
 
-**Live verification plan (after an approved development deploy; expected a minor version within 6, with no consent prompt):**
+**Live verification plan (executed on 6.2.0 on 2026-12-12; all steps passed, see the next section):**
 
 1. Use fresh temporary synthetic `PAY`/`SD` data: one Fix Version and two issues referencing two pages.
 2. Collect Confluence, then analyze both pages (2 model calls). Mark one candidate reviewed.
@@ -77,6 +77,93 @@ Fixes the limitation recorded in the `6.1.0` re-verification: semantic results f
    - only one `semantic_claims` log line is written for the run.
 8. Switch release and switch back: no results return. Reload the app: nothing shows and no call is made.
 9. Clean up all temporary data. Confirm `Atlas Payments v4.2` is still `65 / 100`.
+
+## `6.2.0` live verification: stale result clearing on `contextguard-dev.atlassian.net` — 2026-12-12
+
+**Result: all 9 plan steps pass. No defects were found.** Semantic results, review marks and progress clear as soon as their evidence changes. A response in flight is discarded, and no further page is sent. No invalidation triggers a model call.
+
+**Pre-deployment:**
+
+- `git status --short` was clean; HEAD `9011f07` = `origin/main`.
+- `git diff origin/main..HEAD -- manifest.yml` was empty.
+- Since `391d1b1` (6.1.0 docs), only `src/frontend/hooks/useSemanticClaims.ts`, `src/frontend/components/SemanticClaimCandidates.tsx`, the frontend test and `IMPLEMENTATION_STATUS.md` changed. There are no manifest, scope, dependency, lockfile, backend or development-guard changes; `manifest.yml`, `package.json` and `package-lock.json` are unchanged since `d10b329`.
+- `npm run check`: 60 files / 891 tests, typecheck and build passed.
+- `npm run forge:lint`: "No issues found".
+
+**Deployment:**
+
+- `npm run forge:deploy` (development only) printed "Deployed contextguard to the development environment … [6.2.0]".
+- This is a minor version within major 6. No `forge install --upgrade` was needed or run, and no consent prompt appeared.
+- `forge install list` still shows `4fa8fd7c-…` **Version 6, Up-to-date** (Jira required, Confluence).
+- Nothing was deployed to staging or production, and nothing was pushed.
+
+**Method:**
+
+- Claude in Chrome on the development site, with the same passive `invokeExtension` recorder as the earlier runs.
+- `forge logs --environment development --since 15m`: one `semantic_claims` line per model call.
+
+**Temporary data** (all removed, see Cleanup):
+
+- Fix Version `Stale Result Clearing v6.2` (`10047`), with:
+  - `PAY-187` → `ADR-98` (`4980802`): a 30-day refund window plus 36 short note paragraphs, so its analysis takes several seconds;
+  - `PAY-188` → `ADR-99` (`5013617`): never charge refund fees. Its AC contradicts this.
+- `PAY-1`, `PAY-2` and `Atlas Payments v4.2` were not modified.
+
+**Step order:** step 7 was run before step 6, because step 6 trashes one of the two pages and step 7 needs two current pages. Each step was otherwise run in full.
+
+### Results, expected versus observed
+
+| Step                                                | Expected                                                                                       | Observed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Result   |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| 1 Data                                              | Fix Version, 2 issues, 2 pages                                                                 | Created as above. Collection: both pages `collected`, version 1.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | **Pass** |
+| 2 Collect, analyze, review                          | Normal flow                                                                                    | The disclosure listed both pages at version 1. 2 model calls, both `completed`: `ADR-98` with 3 candidates, `ADR-99` with 1 (`PAY-188 contradicts`). "Mark reviewed" on the first `ADR-98` candidate showed "Marked reviewed (this session only)".                                                                                                                                                                                                                                                                                | **Pass** |
+| 3 Refresh                                           | Results and marks disappear as the refresh starts; notice; no analysis call; no model log line | A screenshot at 11:43:52.3, during the refresh (started 11:43:51.3, 1,885 ms), showed no candidates and no review mark. It showed "Collect Confluence pages first", a disabled Analyze button and the notice "Earlier results were cleared because the collected page or issue evidence changed. Run the analysis again to update." After the refresh the notice stayed and Analyze was re-enabled. The only call was `getReleaseConfluencePages`. No status or analysis call was made, and no `semantic_claims` line was logged. | **Pass** |
+| 4 Analyze again                                     | Flow still works                                                                               | The availability check ran again (status only), then 2 `completed` model calls (2 + 1 candidates). The notice was gone.                                                                                                                                                                                                                                                                                                                                                                                                           | **Pass** |
+| 5 Edit a page, refresh                              | Results clear; the next run sends the new version, matching the disclosure                     | `ADR-99` was edited through the API (version 1 → 2). Results stayed visible until the refresh; the app only sees collected evidence. The refresh collected `5013617` at version 2: results cleared and the notice was shown. The disclosure listed "page 5013617 · version 2". The run sent `expectedVersion: 2`, the response had `pageVersion: 2` and quoted the edited text, and the UI showed "View page version 2".                                                                                                          | **Pass** |
+| 7 Refresh during a two-page run (run before step 6) | The first result does not appear; logs show one model call                                     | `ADR-98` started 11:46:09.4 (4,999 ms). The refresh started 11:46:10.8, during that call, and finished at 11:46:12.6. The backend returned `completed` for `ADR-98` at about 11:46:14.4, but nothing was rendered. The panel showed only the notice, and "Cancel remaining pages" was gone. `ADR-99` was never sent: there was no second analysis call in the next 15 s. The logs show one `semantic_claims` line at 11:46:14.379 and none for `5013617`.                                                                         | **Pass** |
+| 6 Analyze again, trash a page, refresh              | Results clear; the page is excluded with the not-current reason                                | 2 `completed` model calls (3 + 1 candidates; `ADR-99` sent at version 2). `ADR-99` was trashed through the API. The refresh returned `5013617` as `unavailable` / `not-current`. Results cleared and the notice was shown. Staleness and drift went to 1 evaluated / 1 not evaluated. The disclosure showed "1 page would be analyzed" and "Excluded: Page 5013617: unavailable (not-current)".                                                                                                                                   | **Pass** |
+| 8 Switch release and back; reload                   | No old results return; after a reload the panel starts empty with no calls                     | First, `ADR-98` was analyzed (1 model call, 3 candidates) and one candidate marked reviewed. Then a switch to `Atlas Payments v4.2` and back. Only Jira context calls were made (no status, analysis or Confluence calls). The panel showed "Collect Confluence pages first", with no candidates, review mark or notice. After a reload and selecting the release, the calls were the release list and context loads only, and the panel was empty.                                                                               | **Pass** |
+| 9 Cleanup                                           | All temporary data removed; `Atlas Payments v4.2` at `65 / 100`                                | See Cleanup.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | **Pass** |
+
+**Model calls:**
+
+- There were 10 model calls in total, matching the 10 `semantic_claims` log lines (11:43:25 – 11:47:36):
+  - step 2: 2;
+  - step 4: 2;
+  - step 5: 2;
+  - step 7: 1;
+  - step 6: 2;
+  - step 8: 1, to put results on screen before the release switch.
+- All 10 were `completed` with `stop: normal`.
+- `outputTokens` ranged from 468 to 1,635, and resolver time from 3,435 to 7,450 ms.
+- There were no errors, and the logs had 0 matches for page text, emails, tokens or account IDs.
+- No `semantic_claims` line was logged during any refresh (11:43:51, 11:44:40, 11:46:10 apart from the in-flight call already started, 11:47:09), the release switch or the reload.
+
+**Defects:** none.
+
+**Limitations (not defects):**
+
+- **Edits are not detected until a refresh.** A page edited in Confluence leaves results visible until the user refreshes, because the app only knows collected evidence. Detecting edits without a refresh would mean polling Confluence, which is out of scope.
+- **The availability check repeats after a clear.** Each clear resets it, so the next disclosure makes one `getClaimAnalysisStatus` call. This is not a model call.
+- **A discarded in-flight call still reaches the model.** Its result is never shown, so it costs one model call (step 7).
+- **Unchanged from earlier versions:** the deterministic drift section shows "not collected" while a Confluence refresh is in progress.
+
+**Cleanup:**
+
+- Deleted `PAY-187` and `PAY-188` (`204`; `GET` `404`) and Fix Version `10047` (`204`/`404`).
+- Trashed then purged `4980802` (`204`/`204`; `GET` `404`). Purged the trashed `5013617` (`204`; `404`).
+- No snapshots were saved and no dependencies were collected.
+- After cleanup:
+  - PAY issues: only `PAY-1` (last updated 2026-11-05) and `PAY-2` (2026-11-12), unmodified.
+  - PAY versions: only `Atlas Payments v4.2`.
+  - `SD`: the same 4 current pages, and only the pre-existing trashed `ContextGuard Stale Verification Page`.
+  - `Atlas Payments v4.2`: `65 / 100` (−25, −5, −5) after a full reload.
+
+**Still open:**
+
+- **Admin-consent prompt wording:** unobserved (6.2.0 needed no consent).
+- **D8 data-handling enquiry:** `docs/FORGE_LLMS_DATA_HANDLING_ENQUIRY.md` is **unsent**. The feature stays development-only, on synthetic data only, and is not enabled for production or real releases.
+- **Clipping:** headings and Page Properties values are still clipped at 160 characters without a flag.
 
 ## Phase 4 semantic claims `6.1.0` fix increment — deployed to development and re-verified — 2026-12-12
 
@@ -266,7 +353,7 @@ Fixes the four defects found in the `6.0.0` live verification (later sections). 
 
 **Limitations (unchanged or new, not defects):**
 
-- **Old results stay visible:** semantic results from a previous run stay on screen after a Confluence refresh until the next run (as in 6.0.0). Fixed locally in the next increment (results now clear when the evidence changes), not yet deployed.
+- **Old results stay visible:** semantic results from a previous run stay on screen after a Confluence refresh until the next run (as in 6.0.0). Fixed in `6.2.0` (results now clear when the evidence changes), deployed to development and live-verified.
 - **Status rows extracted as claims:** the model sometimes extracts the `Status: Decided` Page Properties row as a claim, tiered `advisory` (`structured-source`). This is model quality, and the tier rules allow it.
 - **Unexplained token overhead:** output tokens exceed what the visible JSON would need. If future pages approach 4,000 tokens, the overhead (not the visible output) is the cost to investigate.
 - **Model timing:** model time scales with output tokens at roughly 250 tokens/s (`ADR-93`: 2,120 tokens in 8.3 s), consistent with the D10 estimate.
