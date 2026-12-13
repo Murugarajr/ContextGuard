@@ -7,11 +7,12 @@ import { ErrorState } from './components/ErrorState';
 import { IssueContextDetails } from './components/IssueContextDetails';
 import { BlockerFindings } from './components/BlockerFindings';
 import { ConfidenceHeader } from './components/ConfidenceHeader';
-import { RiskCard } from './components/RiskCard';
+import { RiskCards } from './components/RiskCard';
 import { SuppressedStaleMatches } from './components/SuppressedStaleMatches';
 import { ReleaseSelector } from './components/ReleaseSelector';
 import { ReleaseSnapshots } from './components/ReleaseSnapshots';
 import { useAiPanelAvailable } from './hooks/useAiPanelAvailable';
+import { useFullCheck } from './hooks/useFullCheck';
 import { useReleaseContext } from './hooks/useReleaseContext';
 import { useReleaseConfluence } from './hooks/useReleaseConfluence';
 import { useReleaseDependencies } from './hooks/useReleaseDependencies';
@@ -211,6 +212,11 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
     release,
     visibleData?.coverage.firstCollectedAt ?? '',
   );
+  const fullCheck = useFullCheck(context, confluence, dependencies);
+  function refreshIssues() {
+    fullCheck.reset();
+    context.refresh();
+  }
   const releaseContext = visibleData
     ? assembleReleaseContext(visibleData, {
         ...(confluence.source ? { confluence: confluence.source } : {}),
@@ -218,6 +224,11 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
       })
     : undefined;
   const riskReport = releaseContext ? evaluateReleaseRisk(releaseContext) : undefined;
+  // Bitbucket is never collected, so it is always listed below and says nothing about this run.
+  const uncollected =
+    riskReport?.unavailableSources
+      .filter((note) => note.source !== 'bitbucket')
+      .map((note) => note.label) ?? [];
   const criteriaFindings =
     riskReport?.findings.filter((finding) => finding.ruleId === MISSING_AC_RULE_ID) ?? [];
   const criteriaSummary = riskReport?.ruleSummaries.find(
@@ -254,12 +265,41 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
           <p className="eyebrow">{release.kind === 'version' ? 'Fix version' : 'Release epic'}</p>
           <h2>{release.title}</h2>
         </div>
-        <button disabled={context.loading} onClick={context.refresh}>
-          Refresh issues
-        </button>
+        <div className="release-actions">
+          <button
+            className="primary"
+            disabled={fullCheck.running || context.loading}
+            onClick={fullCheck.start}
+          >
+            {fullCheck.running ? 'Running full check…' : 'Run full check'}
+          </button>
+          <button disabled={fullCheck.running || context.loading} onClick={refreshIssues}>
+            Refresh issues
+          </button>
+        </div>
       </div>
+      {fullCheck.collecting && (
+        <p role="status">Checking linked Confluence pages and cross-release dependencies…</p>
+      )}
+      {fullCheck.finished && (
+        <p role="status">
+          {uncollected.length === 0
+            ? 'Full check finished.'
+            : `Full check finished, but ${uncollected.join(' and ')} could not be fully checked. See Unavailable evidence below.`}
+        </p>
+      )}
+      {visibleData &&
+        !fullCheck.running &&
+        !confluence.source &&
+        !dependencies.source &&
+        !fullCheck.finished && (
+          <p className="scope-note">
+            Only Jira issues are checked so far. Select <strong>Run full check</strong> to add
+            linked Confluence pages and cross-release dependencies.
+          </p>
+        )}
       {context.loading && <p role="status">Loading release issues…</p>}
-      {context.error != null && <ErrorState error={context.error} retry={context.refresh} />}
+      {context.error != null && <ErrorState error={context.error} retry={refreshIssues} />}
       {context.error != null && !visibleData && (
         <p>No issue evidence is displayed for this failed collection attempt.</p>
       )}
@@ -310,11 +350,7 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
                 retrieved visible issues)
               </p>
               {criteriaFindings.length > 0 ? (
-                <ul className="finding-list">
-                  {criteriaFindings.map((finding) => (
-                    <RiskCard key={finding.id} finding={finding} openEvidence={openIssue} />
-                  ))}
-                </ul>
+                <RiskCards findings={criteriaFindings} openEvidence={openIssue} />
               ) : criteriaSummary.evaluatedCount > 0 ? (
                 <p>No missing or short acceptance criteria in evaluated issues.</p>
               ) : (
@@ -354,7 +390,13 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
                     referenced pages)
                   </p>
                 </div>
-                <button disabled={confluence.loading} onClick={() => void confluence.collect()}>
+                <button
+                  disabled={confluence.loading || fullCheck.running}
+                  onClick={() => {
+                    fullCheck.reset();
+                    void confluence.collect();
+                  }}
+                >
                   {confluence.loading
                     ? 'Collecting Confluence pages…'
                     : confluence.source
@@ -367,11 +409,7 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
                 <ErrorState error={confluence.error} retry={() => void confluence.collect()} />
               )}
               {staleFindings.length > 0 ? (
-                <ul className="finding-list">
-                  {staleFindings.map((finding) => (
-                    <RiskCard key={finding.id} finding={finding} openEvidence={openIssue} />
-                  ))}
-                </ul>
+                <RiskCards findings={staleFindings} openEvidence={openIssue} />
               ) : staleSuppressed.length > 0 ? null : staleSummary.evaluatedCount > 0 ? (
                 <p>
                   No stale requirement pages detected within the 90-day or post-completion policy.
@@ -415,7 +453,13 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
                     {TEAMWORK_GRAPH_DEPENDENCY_CAP} cross-release dependencies)
                   </p>
                 </div>
-                <button disabled={dependencies.loading} onClick={() => void dependencies.collect()}>
+                <button
+                  disabled={dependencies.loading || fullCheck.running}
+                  onClick={() => {
+                    fullCheck.reset();
+                    void dependencies.collect();
+                  }}
+                >
                   {dependencies.loading
                     ? 'Collecting dependency readiness…'
                     : dependencies.source
@@ -430,11 +474,7 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
                 <ErrorState error={dependencies.error} retry={() => void dependencies.collect()} />
               )}
               {dependencyFindings.length > 0 ? (
-                <ul className="finding-list">
-                  {dependencyFindings.map((finding) => (
-                    <RiskCard key={finding.id} finding={finding} openEvidence={openIssue} />
-                  ))}
-                </ul>
+                <RiskCards findings={dependencyFindings} openEvidence={openIssue} />
               ) : dependencySummary.evaluatedCount > 0 ? (
                 <p>No incomplete cross-release dependencies detected in Teamwork Graph.</p>
               ) : !dependencies.source ? (
@@ -544,7 +584,13 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
           )}
           {linkError && <p role="alert">{errorMessage(new Error(linkError))}</p>}
           {visibleData.nextPageToken && (
-            <button disabled={context.loadingMore} onClick={() => void context.loadMore()}>
+            <button
+              disabled={context.loadingMore || fullCheck.running}
+              onClick={() => {
+                fullCheck.reset();
+                void context.loadMore();
+              }}
+            >
               {context.loadingMore ? 'Loading more issues…' : 'Load more issues'}
             </button>
           )}

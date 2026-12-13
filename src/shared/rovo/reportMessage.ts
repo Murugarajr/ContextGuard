@@ -1,3 +1,4 @@
+import { groupImpact, groupRepeated, type Group } from '../risk/groupFindings';
 import type { ContextSources, SourceResult } from '../types/context';
 import type { EvidenceLink } from '../types/evidence';
 import type { ReleaseRiskReport, RiskFinding } from '../types/risk';
@@ -76,12 +77,17 @@ function links(evidence: readonly EvidenceLink[], origin: string | undefined): s
     : ` Evidence: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`;
 }
 
-function risk(finding: RiskFinding, index: number, origin: string | undefined): string {
+function risk(group: Group<RiskFinding>, index: number, origin: string | undefined): string {
+  const finding = group.items[0]!;
   const severity = finding.severity.charAt(0).toUpperCase() + finding.severity.slice(1);
-  const points = finding.scoreImpact > 0 ? `−${finding.scoreImpact}` : 'no points';
+  const impact = groupImpact(group);
+  const points = impact > 0 ? `−${impact}` : 'no points';
   return (
-    `${index + 1}. **${severity} (${points}):** ${plainText(finding.title, 160)}. ` +
-    `Next: ${plainText(finding.recommendedAction, 240)}${links(finding.evidence, origin)}`
+    `${index + 1}. **${severity} (${points}):** ${plainText(group.title, 160)}. ` +
+    `Next: ${plainText(group.recommendedAction ?? finding.recommendedAction, 240)}${links(
+      group.items.flatMap((item) => item.evidence),
+      origin,
+    )}`
   );
 }
 
@@ -130,12 +136,14 @@ export function reportMessage(input: {
 }): string {
   const { project, release, report, sources, origin } = input;
   const projectLabel = `${plainText(project.name, 80)} (${plainText(project.key, 40)})`;
-  const ranked = [...report.findings].sort(
+  // Repeated findings share one line, so they can't push different risks out of the reply.
+  const ranked = groupRepeated(report.findings).sort(
     (a, b) =>
-      SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || b.scoreImpact - a.scoreImpact,
+      SEVERITY_ORDER[a.items[0]!.severity] - SEVERITY_ORDER[b.items[0]!.severity] ||
+      groupImpact(b) - groupImpact(a),
   );
   const shown = ranked.slice(0, MAX_RISKS);
-  const hidden = ranked.slice(MAX_RISKS);
+  const hidden = ranked.slice(MAX_RISKS).flatMap((group) => group.items);
   const hiddenPoints = hidden.reduce((sum, finding) => sum + Math.max(0, finding.scoreImpact), 0);
   const gaps = notChecked(report, sources);
 

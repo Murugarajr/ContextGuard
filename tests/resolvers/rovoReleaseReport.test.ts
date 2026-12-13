@@ -142,7 +142,9 @@ describe('Rovo release report', () => {
     const points = [...result.message.matchAll(/^\d\. \*\*\w+ \(−(\d+)\)/gm)].map((match) =>
       Number(match[1]),
     );
-    expect(points.sort()).toEqual(panel.deductions.map((item) => item.amount).sort());
+    // The two issues without acceptance criteria share one line; the points still add up.
+    expect(points).toEqual([25, 15, 10]);
+    expect(points.reduce((sum, item) => sum + item, 0)).toBe(panel.totalDeductions);
     expect(result.message).toContain(`(${siteUrl}/browse/PAY-1)`);
   });
 

@@ -112,6 +112,23 @@ describe('reportMessage', () => {
     expect(message).toContain('2 more risks (−7) are listed in the ContextGuard panel.');
   });
 
+  it('gives repeated criteria findings one line, so they cannot hide a different risk', () => {
+    const missing = [1, 2, 3, 4, 5, 6].map((id) =>
+      finding(id, {
+        ruleId: 'missing-acceptance-criteria',
+        title: `Missing acceptance criteria: PAY-${id}`,
+      }),
+    );
+    const message = write({ findings: [...missing, finding(7, { severity: 'low' })] });
+    expect(message).toContain('Needs review: 7 risks are open.');
+    expect(message).toContain(
+      '1. **Medium (−30):** 6 issues have no acceptance criteria in their descriptions.',
+    );
+    expect(message).toMatch(/Evidence: \[PAY-1\].*\[PAY-2\].*\[PAY-3\]\(\S+\) and 3 more\./);
+    expect(message).toContain('2. **Low (−5):** Risk 7.');
+    expect(message).not.toContain('listed in the ContextGuard panel');
+  });
+
   it('names every gap and why', () => {
     const at = '2026-12-12T00:00:00.000Z';
     const message = write({

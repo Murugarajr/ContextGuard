@@ -8,6 +8,9 @@ import type {
 import { hasValidIssueEvidence, validCollectionTime } from './openBlockers';
 
 export const MISSING_AC_RULE_ID = 'missing-acceptance-criteria';
+/** Title prefixes; `groupFindings.ts` uses them to combine findings that say the same thing. */
+export const MISSING_AC_TITLE = 'Missing acceptance criteria';
+export const INSUFFICIENT_AC_TITLE = 'Insufficient acceptance criteria';
 export const MIN_ACCEPTANCE_CRITERIA_LENGTH = 20;
 export const MISSING_AC_DEDUCTION = 5;
 
@@ -106,7 +109,7 @@ export function evaluateMissingAcceptanceCriteria(
     if (criteria.state === 'not-found-in-description') {
       const finding: RiskFinding = {
         ...findingBase,
-        title: `Missing acceptance criteria: ${issue.key}`,
+        title: `${MISSING_AC_TITLE}: ${issue.key}`,
         explanation: `No explicit "Acceptance criteria" heading was found in ${issue.key}'s collected Jira description (custom fields are not inspected).`,
         recommendedAction: `Ask the owner of ${issue.key} to add testable acceptance criteria under an "Acceptance criteria" heading in the Jira description.`,
       };
@@ -128,7 +131,7 @@ export function evaluateMissingAcceptanceCriteria(
             : `The "Acceptance criteria" section in ${issue.key} is too short (${normalized.length} characters; minimum ${MIN_ACCEPTANCE_CRITERIA_LENGTH}) to verify testable conditions.`;
       const finding: RiskFinding = {
         ...findingBase,
-        title: `Insufficient acceptance criteria: ${issue.key}`,
+        title: `${INSUFFICIENT_AC_TITLE}: ${issue.key}`,
         explanation: `${detail} (Custom fields are not inspected.)`,
         recommendedAction: `Ask the owner of ${issue.key} to expand the acceptance criteria with clear, testable completion conditions.`,
       };

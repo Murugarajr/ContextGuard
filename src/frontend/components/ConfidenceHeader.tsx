@@ -1,3 +1,4 @@
+import { groupRepeated } from '../../shared/risk/groupFindings';
 import type { ReleaseRiskReport } from '../../shared/types/risk';
 
 /** Builds a partial-assessment summary matching whichever source or item gaps are present. */
@@ -49,12 +50,12 @@ export function ConfidenceHeader({ report }: { report: ReleaseRiskReport }) {
           <h4>Itemised deductions</h4>
           {report.deductions.length > 0 ? (
             <ul className="deduction-list">
-              {report.deductions.map((deduction) => (
-                <li key={deduction.findingId}>
+              {groupRepeated(report.deductions).map((group) => (
+                <li key={group.items[0]!.findingId}>
                   <span>
-                    {deduction.title} ({deduction.severity})
+                    {group.title} ({group.items[0]!.severity})
                   </span>
-                  <strong>−{deduction.amount}</strong>
+                  <strong>−{group.items.reduce((sum, item) => sum + item.amount, 0)}</strong>
                 </li>
               ))}
             </ul>
