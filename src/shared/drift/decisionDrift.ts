@@ -1,3 +1,4 @@
+import { dependencyEvidence, dependencySourceName } from '../context/dependencySource';
 import { sourceHasData } from '../context/releaseContext';
 import type { AggregatedConfluencePageState, ConfluenceVersion } from '../types/confluence';
 import type { ReleaseContext } from '../types/context';
@@ -660,15 +661,7 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
         const doneKeys = doneIssues.map((issue) => issue.key);
         const statusLabel = dep.statusName ?? dep.statusCategoryKey ?? 'incomplete';
         const evidenceLinks: EvidenceLink[] = [
-          {
-            id: `teamworkGraph:${dep.targetAri}`,
-            source: 'teamwork-graph',
-            type: 'dependency',
-            label: dep.targetKey,
-            objectKey: dep.targetKey,
-            url: dep.webUrl,
-            collectedAt: dep.collectedAt,
-          },
+          dependencyEvidence(dep),
           ...doneIssues.map(issueEvidence),
         ];
         const finding: RiskFinding = {
@@ -677,7 +670,7 @@ export function evaluateDecisionDrift(context: ReleaseContext): DriftReport {
           type: 'decision-drift',
           severity: 'medium',
           title: `Completed work blocked by unready dependency: ${dep.targetKey}`,
-          explanation: `Release issue ${doneKeys.join(', ')} is marked Done while Teamwork Graph reports blocking dependency ${dep.targetKey} is still "${statusLabel}" (not done). Scored at 0 additional pts to avoid double-deducting dependency readiness.`,
+          explanation: `Release issue ${doneKeys.join(', ')} is marked Done while ${dependencySourceName(dep)} reports blocking dependency ${dep.targetKey} is still "${statusLabel}" (not done). Scored at 0 additional pts to avoid double-deducting dependency readiness.`,
           evidence: evidenceLinks,
           affectedObjects: [...doneKeys, dep.targetKey],
           recommendedAction: `Verify why ${doneKeys.join(', ')} reached Done while ${dep.targetKey} remains unfinished, or reopen/defer if incomplete.`,

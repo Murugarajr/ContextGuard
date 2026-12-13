@@ -1,5 +1,7 @@
 export const TEAMWORK_GRAPH_DEPENDENCY_CAP = 10;
 export const TEAMWORK_GRAPH_MAX_REQUESTS = 15;
+/** Forge stops a panel request at 25 s. Leaves time for the Jira read before and the reply after. */
+export const TEAMWORK_GRAPH_TIME_LIMIT_MS = 15_000;
 export const TEAMWORK_GRAPH_PAGE_SIZE = 25;
 export const MAX_JIRA_PAGES_FOR_DEPENDENCIES = 2;
 
@@ -46,6 +48,8 @@ export type AggregatedDependencyState =
       title: string;
       webUrl: string;
       relationshipBasis: 'BLOCKED_BY';
+      /** Set when Teamwork Graph failed and the status came from Jira's own issue link instead. */
+      readFrom?: 'jira-issue-link';
       statusName?: string;
       statusCategoryKey?: string;
       resolvedAt?: string;

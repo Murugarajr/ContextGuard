@@ -1,3 +1,4 @@
+import { readFromJiraCount } from '../context/dependencySource';
 import { groupImpact, groupRepeated, type Group } from '../risk/groupFindings';
 import type { ContextSources, SourceResult } from '../types/context';
 import type { EvidenceLink } from '../types/evidence';
@@ -108,7 +109,14 @@ function notChecked(report: ReleaseRiskReport, sources: ContextSources): string[
   const gaps = [
     sourceGap('Jira issues', sources.jira, `Jira issues after the first ${issues}`),
     sourceGap('Confluence pages', sources.confluence, 'some linked Confluence pages'),
-    sourceGap('cross-release dependencies', sources.teamworkGraph, 'some dependencies'),
+    sourceGap(
+      'cross-release dependencies',
+      sources.teamworkGraph,
+      'data' in sources.teamworkGraph &&
+        readFromJiraCount(sources.teamworkGraph.data.dependencyStates) > 0
+        ? 'Teamwork Graph dependencies (Jira issue links were used instead)'
+        : 'some dependencies',
+    ),
     sourceGap('Bitbucket pull requests', sources.bitbucket, 'some Bitbucket pull requests'),
   ].filter((gap): gap is string => gap !== undefined);
   if (report.notEvaluatedItems.length > 0)

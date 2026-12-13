@@ -23,6 +23,8 @@ export type JiraIssueLink = {
   type: { id: string; name: string; inward: string; outward: string };
   relationship: string;
   target: JiraObject;
+  /** The linked issue's status as Jira returned it with the link. Absent if Jira did not. */
+  targetStatus?: { name?: string; categoryKey: string };
   basis: 'jira-issue-link';
 };
 export type JiraFixVersion = {

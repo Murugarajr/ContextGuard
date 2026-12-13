@@ -315,6 +315,7 @@ export function ContextMap({
                           )}
                           {entry.summary ? ` · ${entry.summary}` : ''} · {readiness}
                           {entry.statusName ? ` (${entry.statusName})` : ''}
+                          {entry.readFrom === 'jira-issue-link' ? ' · Read from Jira' : ''}
                           {blockedList ? ` · Blocks ${blockedList}` : ''}
                         </li>
                       );

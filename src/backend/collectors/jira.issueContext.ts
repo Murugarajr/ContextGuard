@@ -77,6 +77,15 @@ function issueObject(value: unknown): JiraObject | undefined {
     : undefined;
 }
 
+function linkedStatus(value: unknown): JiraIssueLink['targetStatus'] {
+  const status = object(object(object(value)?.fields)?.status);
+  const categoryKey = text(object(status?.statusCategory)?.key)?.trim().toLowerCase();
+  const name = text(status?.name)?.trim();
+  return categoryKey && categoryKey.length <= 64
+    ? { ...(name && name.length <= 100 ? { name } : {}), categoryKey }
+    : undefined;
+}
+
 const ITEM_LIMIT = 100;
 function items<T>(
   fields: Record<string, unknown>,
@@ -129,12 +138,14 @@ function link(value: unknown): JiraIssueLink | undefined {
     return undefined;
   // Preserve Jira's returned direction and labels; do not infer blockers/dependency readiness.
   const direction = inwardTarget ? 'inward' : 'outward';
+  const targetStatus = linkedStatus(inwardTarget ? raw.inwardIssue : raw.outwardIssue);
   return {
     id: linkId,
     direction,
     type: { id: typeId, name, inward, outward },
     relationship: direction === 'inward' ? inward : outward,
     target: (inwardTarget ?? outwardTarget)!,
+    ...(targetStatus ? { targetStatus } : {}),
     basis: 'jira-issue-link',
   };
 }

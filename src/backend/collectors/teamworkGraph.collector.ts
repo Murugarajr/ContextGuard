@@ -2,12 +2,14 @@ import {
   TEAMWORK_GRAPH_DEPENDENCY_CAP,
   TEAMWORK_GRAPH_MAX_REQUESTS,
   TEAMWORK_GRAPH_PAGE_SIZE,
+  TEAMWORK_GRAPH_TIME_LIMIT_MS,
   type AggregatedDependencyState,
   type DependencySourceIssueRef,
   type ReleaseDependencyResult,
   type SourceIssueFailure,
   type TeamworkGraphFailureReason,
 } from '../../shared/types/dependency';
+import type { JiraIssueLink } from '../../shared/types/jiraContext';
 import type { ReleaseIssue } from '../../shared/types/release';
 import type { TeamworkGraphRead, TeamworkGraphReader } from './teamworkGraph.client';
 
@@ -17,6 +19,18 @@ export const TEAMWORK_GRAPH_RETRY_PAUSE_MS = 300;
 const RETRYABLE: ReadonlySet<TeamworkGraphFailureReason> = new Set([
   'graphql-error',
   'upstream-error',
+]);
+
+/**
+ * Failures where Teamwork Graph broke rather than refused. Only these allow Jira's own link status
+ * as a backup: a sign-in or access refusal is an answer, and is never worked around.
+ */
+const SERVICE_FAILURES: ReadonlySet<TeamworkGraphFailureReason> = new Set([
+  'graphql-error',
+  'upstream-error',
+  'rate-limited',
+  'response-limit',
+  'malformed',
 ]);
 
 const CLOUD_ID = /^[a-zA-Z0-9-]{8,128}$/;
@@ -57,7 +71,9 @@ type CollectedEntry = Extract<AggregatedDependencyState, { state: 'collected' }>
 
 type ExternalHint = {
   targetIssueId: string;
-  targetKey?: string;
+  targetKey: string;
+  summary?: string;
+  status?: JiraIssueLink['targetStatus'];
   referencedBy: DependencySourceIssueRef[];
 };
 
@@ -66,6 +82,37 @@ function isInwardBlockedByLink(relationship: string, inward: string): boolean {
     relationship.trim().toLowerCase() === 'is blocked by' &&
     inward.trim().toLowerCase() === 'is blocked by'
   );
+}
+
+function readinessFrom(categoryKey: string | undefined): CollectedEntry['readiness'] {
+  if (categoryKey === 'done') return 'ready';
+  return categoryKey === 'new' || categoryKey === 'indeterminate' ? 'not-ready' : 'unavailable';
+}
+
+/** Builds a dependency from the status Jira already returned with its issue link. */
+function entryFromJiraLink(hint: ExternalHint, cloudId: string): CollectedEntry | undefined {
+  const readiness = readinessFrom(hint.status?.categoryKey);
+  const source = hint.referencedBy[0];
+  if (!hint.status || !source || readiness === 'unavailable') return undefined;
+  const summary = text(hint.summary, 300) ?? '';
+  return {
+    state: 'collected',
+    targetIssueId: hint.targetIssueId,
+    targetAri: `ari:cloud:jira:${cloudId}:issue/${hint.targetIssueId}`,
+    targetKey: hint.targetKey,
+    summary,
+    title: summary ? `${hint.targetKey}: ${summary}` : hint.targetKey,
+    webUrl: `/browse/${encodeURIComponent(hint.targetKey)}`,
+    relationshipBasis: 'BLOCKED_BY',
+    readFrom: 'jira-issue-link',
+    ...(hint.status.name ? { statusName: hint.status.name } : {}),
+    statusCategoryKey: hint.status.categoryKey,
+    readiness,
+    readinessReason: 'missing',
+    referencedBy: hint.referencedBy,
+    // When Jira was read, not when Teamwork Graph failed.
+    collectedAt: source.collectedAt,
+  };
 }
 
 function extractNodeEntry(
@@ -91,16 +138,9 @@ function extractNodeEntry(
   const categoryKey = text(object(status?.statusCategory)?.key, 64)?.toLowerCase();
   const resolvedAt = validIso(node.resolvedAt);
 
-  let readiness: CollectedEntry['readiness'];
-  let readinessReason: CollectedEntry['readinessReason'] = 'missing';
-  if (categoryKey === 'done') {
-    readiness = 'ready';
-  } else if (categoryKey === 'new' || categoryKey === 'indeterminate') {
-    readiness = 'not-ready';
-  } else {
-    readiness = 'unavailable';
-    readinessReason = categoryKey !== undefined ? 'malformed' : 'missing';
-  }
+  const readiness = readinessFrom(categoryKey);
+  const readinessReason =
+    readiness === 'unavailable' && categoryKey !== undefined ? 'malformed' : 'missing';
 
   return {
     state: 'collected',
@@ -125,13 +165,42 @@ function mergeRef(refs: DependencySourceIssueRef[], next: DependencySourceIssueR
   if (!refs.some((item) => item.issueId === next.issueId)) refs.push(next);
 }
 
-/** Collects bounded cross-release Jira dependencies via invoking-user Teamwork Graph calls. */
+/**
+ * Collects bounded cross-release Jira dependencies via invoking-user Teamwork Graph calls. If
+ * Teamwork Graph breaks, uses the status Jira returned with its issue links, and says so.
+ */
 export class TeamworkGraphCollector {
   constructor(
     private readonly reader: TeamworkGraphReader,
     private readonly pause: (ms: number) => Promise<void> = (ms) =>
       new Promise((resolve) => setTimeout(resolve, ms)),
   ) {}
+
+  /** Asks once, but never waits past the deadline. A read that is too slow counts as a failure. */
+  private async ask(
+    input: Parameters<TeamworkGraphReader['queryHierarchy']>[0],
+    deadline: number,
+  ): Promise<TeamworkGraphRead> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        this.reader.queryHierarchy(input),
+        new Promise<TeamworkGraphRead>((resolve) => {
+          timer = setTimeout(
+            () =>
+              resolve({
+                state: 'failed',
+                reason: 'upstream-error',
+                attemptedAt: new Date().toISOString(),
+              }),
+            Math.max(0, deadline - Date.now()),
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   /**
    * Teamwork Graph sometimes fails one query and answers the next. Retries that query once, if
@@ -141,12 +210,16 @@ export class TeamworkGraphCollector {
     input: Parameters<TeamworkGraphReader['queryHierarchy']>[0],
     query: number,
     canRetry: boolean,
+    deadline: number,
   ): Promise<{ read: TeamworkGraphRead; requests: number }> {
-    const first = await this.reader.queryHierarchy(input);
+    const first = await this.ask(input, deadline);
     if (first.state === 'available' || !RETRYABLE.has(first.reason)) {
       return { read: first, requests: 1 };
     }
-    const log = (outcome: 'recovered' | 'failed' | 'no-requests-left', retryReason?: string) =>
+    const log = (
+      outcome: 'recovered' | 'failed' | 'no-requests-left' | 'no-time-left',
+      retryReason?: string,
+    ) =>
       console.log(
         JSON.stringify({
           event: 'teamwork_graph_retry',
@@ -160,8 +233,12 @@ export class TeamworkGraphCollector {
       log('no-requests-left');
       return { read: first, requests: 1 };
     }
+    if (Date.now() + TEAMWORK_GRAPH_RETRY_PAUSE_MS >= deadline) {
+      log('no-time-left');
+      return { read: first, requests: 1 };
+    }
     await this.pause(TEAMWORK_GRAPH_RETRY_PAUSE_MS);
-    const second = await this.reader.queryHierarchy(input);
+    const second = await this.ask(input, deadline);
     if (second.state === 'available') log('recovered');
     else log('failed', second.reason);
     return { read: second, requests: 2 };
@@ -171,7 +248,7 @@ export class TeamworkGraphCollector {
     issues: readonly ReleaseIssue[],
     cloudId: unknown,
     jiraHasMore: boolean,
-    bounds: { cap?: number; maxRequests?: number } = {},
+    bounds: { cap?: number; maxRequests?: number; timeLimitMs?: number } = {},
   ): Promise<ReleaseDependencyResult> {
     const attemptedAt = new Date().toISOString();
     if (typeof cloudId !== 'string' || !CLOUD_ID.test(cloudId)) {
@@ -180,6 +257,8 @@ export class TeamworkGraphCollector {
 
     const safeCap = Math.max(0, Math.floor(bounds.cap ?? TEAMWORK_GRAPH_DEPENDENCY_CAP));
     const maxRequests = Math.max(0, Math.floor(bounds.maxRequests ?? TEAMWORK_GRAPH_MAX_REQUESTS));
+    const deadline = Date.now() + (bounds.timeLimitMs ?? TEAMWORK_GRAPH_TIME_LIMIT_MS);
+    const outOfTime = () => Date.now() >= deadline;
     const uniqueIssues = [...new Map(issues.map((issue) => [issue.id, issue])).values()].filter(
       (issue) => NUMERIC_ID.test(issue.id),
     );
@@ -208,10 +287,13 @@ export class TeamworkGraphCollector {
         const existing = externalHints.get(link.target.id);
         if (existing) {
           mergeRef(existing.referencedBy, ref);
+          existing.status ??= link.targetStatus;
         } else {
           externalHints.set(link.target.id, {
             targetIssueId: link.target.id,
             targetKey: link.target.key,
+            ...(link.target.summary ? { summary: link.target.summary } : {}),
+            ...(link.targetStatus ? { status: link.targetStatus } : {}),
             referencedBy: [ref],
           });
         }
@@ -245,7 +327,8 @@ export class TeamworkGraphCollector {
       | undefined;
 
     for (const issue of prioritizedIssues) {
-      if (fetchedRequests >= maxRequests || fatalStop || collected.size >= safeCap) break;
+      if (fetchedRequests >= maxRequests || fatalStop || collected.size >= safeCap || outOfTime())
+        break;
       const issueRef: DependencySourceIssueRef = {
         issueId: issue.id,
         issueKey: issue.key,
@@ -263,6 +346,7 @@ export class TeamworkGraphCollector {
           { issueAri, first: TEAMWORK_GRAPH_PAGE_SIZE, after: cursor },
           ++queryCount,
           fetchedRequests + 2 <= maxRequests,
+          deadline,
         );
         fetchedRequests += requests;
 
@@ -347,7 +431,12 @@ export class TeamworkGraphCollector {
         } else {
           cursor = undefined;
         }
-      } while (hasNextPage && fetchedRequests < maxRequests && collected.size < safeCap);
+      } while (
+        hasNextPage &&
+        fetchedRequests < maxRequests &&
+        collected.size < safeCap &&
+        !outOfTime()
+      );
       if (hasNextPage) truncatedIssues.add(issue.id);
     }
 
@@ -376,6 +465,11 @@ export class TeamworkGraphCollector {
     }
 
     let remainingCap = Math.max(0, safeCap - collected.size - overflowTargets.size);
+    const failureReasons = [...failedBySourceIssue.values()].map((entry) => entry.reason);
+    const useJiraStatus =
+      (failureReasons.length > 0 || partialErrorCount > 0 || outOfTime()) &&
+      failureReasons.every((reason) => SERVICE_FAILURES.has(reason));
+    let readFromJira = 0;
 
     for (const hint of externalHints.values()) {
       if (collected.has(hint.targetIssueId) || overflowTargets.has(hint.targetIssueId)) continue;
@@ -399,6 +493,15 @@ export class TeamworkGraphCollector {
           reason: 'omitted-or-inaccessible',
           attemptedAt,
         });
+        continue;
+      }
+
+      const jiraEntry =
+        useJiraStatus && remainingCap > 0 ? entryFromJiraLink(hint, cloudId) : undefined;
+      if (jiraEntry) {
+        remainingCap--;
+        readFromJira++;
+        dependencyStates.push(jiraEntry);
       } else if (hasPartialErrorSource) {
         if (remainingCap > 0) {
           remainingCap--;
@@ -474,6 +577,9 @@ export class TeamworkGraphCollector {
     }
 
     dependencyStates.push(...failedOrOmittedEntries, ...cappedEntries, ...notRequestedEntries);
+
+    if (readFromJira > 0)
+      console.log(JSON.stringify({ event: 'dependency_status_from_jira', count: readFromJira }));
 
     const sourceFailures = [...failedBySourceIssue.values()];
     // Issues a limit left unread. Without this count, they would look like issues with no blockers.

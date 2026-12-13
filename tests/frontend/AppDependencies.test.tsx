@@ -225,6 +225,80 @@ describe('Jira and bounded Teamwork Graph dependency readiness integration', () 
     expect(screen.queryByRole('heading', { name: /Dependency not ready: PLAT-9/ })).toBeNull();
   });
 
+  it.each([
+    ['To Do', 'not-ready', 80, 'Dependency not ready: PLAT-9: Fraud check'],
+    ['Done', 'ready', 100, /detected in the dependencies checked/],
+  ] as const)(
+    'says so when Jira supplied a %s status because Teamwork Graph failed',
+    async (statusName, readiness, score, shown) => {
+      const result: ReleaseDependencyResult = {
+        state: 'completed',
+        collectedAt,
+        totalTargetsDiscovered: 1,
+        fetchedRequests: 2,
+        cappedCount: 0,
+        jiraHasMore: false,
+        sourceFailures: [
+          {
+            issueId: '101',
+            issueKey: 'PAY-1',
+            issueUrl: '/browse/PAY-1',
+            state: 'failed',
+            reason: 'graphql-error',
+            attemptedAt: collectedAt,
+          },
+        ],
+        fatalFailure: { state: 'failed', reason: 'graphql-error' },
+        dependencyStates: [
+          {
+            state: 'collected',
+            readFrom: 'jira-issue-link',
+            targetIssueId: '901',
+            targetAri: 'ari:cloud:jira:cloud-12345678:issue/901',
+            targetKey: 'PLAT-9',
+            summary: 'Fraud check',
+            title: 'PLAT-9: Fraud check',
+            webUrl: '/browse/PLAT-9',
+            relationshipBasis: 'BLOCKED_BY',
+            statusName,
+            readiness,
+            readinessReason: 'missing',
+            referencedBy: [
+              { issueId: '101', issueKey: 'PAY-1', issueUrl: '/browse/PAY-1', collectedAt },
+            ],
+            collectedAt,
+          },
+        ],
+      };
+      vi.mocked(invoke).mockImplementation(async (name) => {
+        if (name === 'listReleases')
+          return { ok: true, data: { releases: [cleanJiraPage.release] } };
+        if (name === 'getReleaseIssues') return { ok: true, data: cleanJiraPage };
+        if (name === 'getReleaseDependencies') return { ok: true, data: result };
+        return { ok: true, data: { items: [] } };
+      });
+
+      render(<App />);
+      await userEvent.selectOptions(await screen.findByLabelText('Release'), 'version:10000');
+      const section = await screen.findByRole('region', { name: 'Dependency readiness check' });
+      await userEvent.click(
+        within(section).getByRole('button', { name: 'Collect dependency readiness' }),
+      );
+
+      expect(
+        await within(section).findByText(
+          'Teamwork Graph could not answer, so 1 dependency uses the status from Jira issue links instead.',
+        ),
+      ).toBeTruthy();
+      expect(within(section).getByText(shown)).toBeTruthy();
+      const confidence = screen.getByRole('region', { name: 'Release confidence' });
+      expect(within(confidence).getByText(`Release confidence: ${score} / 100`)).toBeTruthy();
+      expect(
+        within(confidence).getByText(/1 dependency was read from Jira issue links instead/),
+      ).toBeTruthy();
+    },
+  );
+
   it('surfaces Teamwork Graph invocation errors without fabricating readiness deductions', async () => {
     vi.mocked(invoke).mockImplementation(async (name) => {
       if (name === 'listReleases') return { ok: true, data: { releases: [cleanJiraPage.release] } };

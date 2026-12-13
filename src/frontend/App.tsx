@@ -21,6 +21,7 @@ import { DecisionDriftPanel } from './components/DecisionDriftPanel';
 import { SemanticClaimCandidates } from './components/SemanticClaimCandidates';
 import { assembleReleaseContext } from '../shared/context/releaseContext';
 import { evaluateReleaseRisk } from '../shared/risk/engine';
+import { readFromJiraCount } from '../shared/context/dependencySource';
 import { DEPENDENCY_READINESS_RULE_ID } from '../shared/risk/dependencyReadiness';
 import { MISSING_AC_RULE_ID } from '../shared/risk/missingAcceptanceCriteria';
 import { STALE_REQUIREMENT_RULE_ID } from '../shared/risk/staleRequirements';
@@ -252,6 +253,11 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
   const dependencyUnevaluated =
     riskReport?.notEvaluatedItems.filter((item) => item.ruleId === DEPENDENCY_READINESS_RULE_ID) ??
     [];
+  const readFromJira = readFromJiraCount(
+    dependencies.source && 'data' in dependencies.source
+      ? dependencies.source.data.dependencyStates
+      : undefined,
+  );
   function openIssue(url: string, key: string) {
     setLinkError('');
     void router
@@ -473,10 +479,20 @@ function ReleaseIssues({ release }: { release: ReleaseOption }) {
               {dependencies.error != null && (
                 <ErrorState error={dependencies.error} retry={() => void dependencies.collect()} />
               )}
+              {readFromJira > 0 && (
+                <p className="scope-note">
+                  Teamwork Graph could not answer, so{' '}
+                  {readFromJira === 1 ? '1 dependency uses' : `${readFromJira} dependencies use`}{' '}
+                  the status from Jira issue links instead.
+                </p>
+              )}
               {dependencyFindings.length > 0 ? (
                 <RiskCards findings={dependencyFindings} openEvidence={openIssue} />
               ) : dependencySummary.evaluatedCount > 0 ? (
-                <p>No incomplete cross-release dependencies detected in Teamwork Graph.</p>
+                <p>
+                  No incomplete cross-release dependencies detected in{' '}
+                  {readFromJira > 0 ? 'the dependencies checked' : 'Teamwork Graph'}.
+                </p>
               ) : !dependencies.source ? (
                 <p>
                   Cross-release dependencies have not been collected for this release yet. Collect

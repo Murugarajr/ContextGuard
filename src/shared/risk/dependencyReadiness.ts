@@ -1,3 +1,4 @@
+import { dependencyEvidence, dependencySourceName } from '../context/dependencySource';
 import { sourceHasData } from '../context/releaseContext';
 import type { ReleaseContext } from '../types/context';
 import type { AggregatedDependencyState } from '../types/dependency';
@@ -217,15 +218,7 @@ export function evaluateDependencyReadiness(context: ReleaseContext): Dependency
     const blockedKeys = entry.referencedBy.map((ref) => ref.issueKey).sort();
     const statusLabel = entry.statusName ?? entry.statusCategoryKey ?? 'incomplete';
     const evidenceLinks: EvidenceLink[] = [
-      {
-        id: `teamworkGraph:${entry.targetAri}`,
-        source: 'teamwork-graph',
-        type: 'dependency',
-        label: entry.targetKey,
-        objectKey: entry.targetKey,
-        url: entry.webUrl,
-        collectedAt: entry.collectedAt,
-      },
+      dependencyEvidence(entry),
       ...entry.referencedBy.map((ref) => ({
         id: `jira:${ref.issueId}`,
         source: 'jira' as const,
@@ -243,7 +236,7 @@ export function evaluateDependencyReadiness(context: ReleaseContext): Dependency
       type: 'dependency',
       severity: 'critical',
       title: `Dependency not ready: ${entry.title}`,
-      explanation: `${entry.targetKey} has Teamwork Graph status "${statusLabel}" (not done) via ${entry.relationshipBasis}${
+      explanation: `${entry.targetKey} has ${dependencySourceName(entry)} status "${statusLabel}" (not done) via ${entry.relationshipBasis}${
         blockedKeys.length > 0 ? `, blocking ${blockedKeys.join(', ')}` : ''
       }.`,
       evidence: evidenceLinks,

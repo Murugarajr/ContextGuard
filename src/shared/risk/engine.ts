@@ -9,6 +9,7 @@ import type {
   SuppressedFinding,
   UnavailableSourceNote,
 } from '../types/risk';
+import { readFromJiraCount } from '../context/dependencySource';
 import { sourceHasData } from '../context/releaseContext';
 import { DEPENDENCY_READINESS_RULE_ID, evaluateDependencyReadiness } from './dependencyReadiness';
 import {
@@ -130,6 +131,12 @@ function teamworkGraphPartialMessage(data: GraphContext): string {
   if (sourceFailures.length > 0) {
     const labels = sourceFailures.map((item) => `${item.issueKey} (${item.reason})`).join(', ');
     parts.push(`Teamwork Graph query failed for ${labels}`);
+  }
+  const fromJira = readFromJiraCount(states);
+  if (fromJira > 0) {
+    parts.push(
+      `${fromJira} ${deps(fromJira)} ${fromJira === 1 ? 'was' : 'were'} read from Jira issue links instead`,
+    );
   }
   if (failedOrOmitted > 0) {
     const attemptedTotal = collected + failedOrOmitted;

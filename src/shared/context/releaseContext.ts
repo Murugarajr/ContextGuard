@@ -12,6 +12,7 @@ import type { ReleaseConfluenceResult } from '../types/confluence';
 import type { ReleaseDependencyResult } from '../types/dependency';
 import type { ReleaseIssuesPage } from '../types/release';
 import type { EvidenceLink } from '../types/evidence';
+import { dependencyEvidence } from './dependencySource';
 
 export function sourceHasData<T>(
   source: SourceResult<T>,
@@ -157,15 +158,7 @@ export function toTeamworkGraphSourceResult(
   for (const entry of result.dependencyStates) {
     if (entry.state === 'collected') {
       allDenied = false;
-      const depEvidence: EvidenceLink = {
-        id: `teamworkGraph:${entry.targetAri}`,
-        source: 'teamwork-graph',
-        type: 'dependency',
-        label: entry.targetKey,
-        objectKey: entry.targetKey,
-        url: entry.webUrl,
-        collectedAt: entry.collectedAt,
-      };
+      const depEvidence = dependencyEvidence(entry);
       const sourceEvidence: EvidenceLink[] = entry.referencedBy.map((ref) => ({
         id: `jira:${ref.issueId}`,
         source: 'jira',
@@ -190,6 +183,8 @@ export function toTeamworkGraphSourceResult(
         evidence: [depEvidence, ...sourceEvidence],
       });
 
+      // Jira's own links are already in the context as Jira relationships.
+      if (entry.readFrom === 'jira-issue-link') continue;
       for (const ref of entry.referencedBy) {
         relationships.push({
           id: `twg:${ref.issueId}:${entry.targetIssueId}`,

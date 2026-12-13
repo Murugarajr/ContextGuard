@@ -316,4 +316,50 @@ describe('Rovo release report', () => {
       }
     },
   );
+
+  it('reports a dependency from Jira links, and says so, when Teamwork Graph is down', async () => {
+    const info = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const test = setup();
+      vi.mocked(test.graph.queryHierarchy).mockResolvedValue({
+        state: 'failed',
+        reason: 'graphql-error',
+        attemptedAt: '2026-12-12T12:00:00.000Z',
+      });
+      vi.mocked(test.jira.search).mockResolvedValue({
+        isLast: true,
+        issues: [
+          {
+            ...rawIssue,
+            fields: {
+              ...rawIssue.fields,
+              issuelinks: [
+                {
+                  id: '501',
+                  type: { id: '10000', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' },
+                  inwardIssue: {
+                    id: '901',
+                    key: 'PLAT-9',
+                    fields: {
+                      summary: 'Fraud check',
+                      status: { name: 'To Do', statusCategory: { key: 'new' } },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      });
+      const result = await test.run(ask, context);
+      expect(test.facts()).toMatchObject({ dependencies: 'partial' });
+      expect(result.message).toContain('Dependency not ready: PLAT-9: Fraud check');
+      expect(result.message).toContain(`${siteUrl}/browse/PLAT-9`);
+      expect(result.message).toContain(
+        'Teamwork Graph dependencies (Jira issue links were used instead)',
+      );
+    } finally {
+      info.mockRestore();
+    }
+  });
 });
