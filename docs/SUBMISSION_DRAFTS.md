@@ -120,7 +120,7 @@ Atlassian Forge, Jira, Confluence, Rovo, Teamwork Graph, TypeScript, React, Vite
 ## Check before publishing
 
 - [ ] Read the official rules and adjust the video length, category, bonus and instructions.
-- [ ] Deploy the clearer message for a rejected Confluence page.
+- [x] Deploy the clearer message for a rejected Confluence page (production `2.3.0`).
 - [ ] Follow the judge instructions once more, word for word, on a clean site.
 - [ ] Fill in both sections marked in square brackets.
 - [ ] Confirm that every claim still matches the version judges will install.
