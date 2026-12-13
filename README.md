@@ -2,6 +2,31 @@
 
 ![ContextGuard: know what could stop a release before you ship it. The demo release scores 35 out of 100.](assets/readme-banner.png)
 
+<p align="center">
+  <img alt="Node.js: 24" src="https://img.shields.io/badge/Node.js-24-5fa04e?logo=nodedotjs&amp;logoColor=white">
+  <img alt="TypeScript: 5.9" src="https://img.shields.io/badge/TypeScript-5.9-3178c6?logo=typescript&amp;logoColor=white">
+  <img alt="React: 18" src="https://img.shields.io/badge/React-18-087ea4?logo=react&amp;logoColor=white">
+  <img alt="Vite: 7" src="https://img.shields.io/badge/Vite-7-646cff?logo=vite&amp;logoColor=white">
+  <img alt="Vitest: 5" src="https://img.shields.io/badge/Vitest-5-52802f?logo=vitest&amp;logoColor=white">
+</p>
+
+<p align="center">
+  <img alt="Atlassian: Forge app" src="https://img.shields.io/badge/Atlassian-Forge%20app-0c66e4?logo=atlassian&amp;logoColor=white">
+  <img alt="Jira: project page" src="https://img.shields.io/badge/Jira-project%20page-0c66e4?logo=jira&amp;logoColor=white">
+  <img alt="Confluence: linked evidence" src="https://img.shields.io/badge/Confluence-linked%20evidence-0c66e4?logo=confluence&amp;logoColor=white">
+  <img alt="Rovo: agent" src="https://img.shields.io/badge/Rovo-agent-0b2559">
+  <img alt="Teamwork Graph: dependencies" src="https://img.shields.io/badge/Teamwork%20Graph-dependencies-0b2559">
+  <img alt="MCP: read-only tool" src="https://img.shields.io/badge/MCP-read--only%20tool-0b2559?logo=modelcontextprotocol&amp;logoColor=white">
+</p>
+
+<p align="center">
+  <img alt="status: in production" src="https://img.shields.io/badge/status-in%20production-2e7d32">
+  <img alt="tests: 1,075 passing" src="https://img.shields.io/badge/tests-1%2C075%20passing-2e7d32">
+  <img alt="score: fixed rules, no AI" src="https://img.shields.io/badge/score-fixed%20rules%2C%20no%20AI-0c66e4">
+  <img alt="AI suggestions: development only" src="https://img.shields.io/badge/AI%20suggestions-development%20only-6b7280">
+  <img alt="Bitbucket: not connected" src="https://img.shields.io/badge/Bitbucket-not%20connected-6b7280?logo=bitbucket&amp;logoColor=white">
+</p>
+
 ContextGuard checks whether a Jira release is ready to ship and shows the evidence behind every risk.
 
 A release can look finished in Jira while a decision has changed, another team's work isn't done, or a requirement was never written down. ContextGuard reads the release and its linked evidence, then gives a score out of 100. It also lists what it could not check, so missing evidence never looks like a pass.
