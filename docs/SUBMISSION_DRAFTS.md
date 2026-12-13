@@ -2,7 +2,7 @@
 
 > **Drafts only.** Nothing here is published. They follow the official rules as of 2026-12-13. Keep the installation link out of this file.
 >
-> The steps below use **Run full check**, which is not in production yet (2026-12-13).
+> The steps below match production `2.4.0` (2026-12-13).
 
 ## 1. Instructions for judges
 
@@ -131,7 +131,7 @@ Atlassian Forge, Jira, Confluence, Rovo, Teamwork Graph, TypeScript, React, Vite
 
 - [x] Read the official rules and adjust the category and bonus prizes.
 - [x] Add a step to the video that resolves the blocker in Jira and shows the score change.
-- [ ] Deploy **Run full check**, grouped findings, the Jira backup and the MCP module to production, then check the 60 / 100 step live.
+- [x] Deploy **Run full check**, grouped findings, the Jira backup and the MCP module to production (`2.4.0`), then check the 60 / 100 step live.
 - [ ] Decide whether to enter **Best app with Atlassian MCP**. It passed in Rovo Studio on 2026-12-13, but no outside client has been tested.
 - [x] Deploy the clearer message for a rejected Confluence page (production `2.3.0`).
 - [ ] Follow the judge instructions once more, word for word, on a clean site.
