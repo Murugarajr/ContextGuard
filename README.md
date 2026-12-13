@@ -9,7 +9,7 @@ It is an Atlassian Forge app with two ways in:
 
 ## Current status
 
-Development version **7.3.0** is installed on one development site, and **6.8.0** on another, both for Jira and Confluence. Production **2.3.0** has the same code as 7.3.0 and is installed on a clean site and on one development site. Its panel, demo data and Rovo agent passed live checks. There is no Marketplace listing. The live checks behind each feature are in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+Development version **7.3.0** is installed on one development site, and **6.8.0** on another, both for Jira and Confluence. Production **2.3.0** has the same code as 7.3.0 and is installed on a clean site and on one development site. Its panel, demo data and Rovo agent passed live checks. There is no Marketplace listing. The live checks behind each feature are in [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 
 ## What it checks
 
@@ -121,7 +121,7 @@ npm run build         # Typecheck + Vite production build -> static/frontend/bui
 npm run forge:lint    # Forge manifest / API scope checks (CLI auth required)
 ```
 
-Tests validate behavior using mocked Jira/Confluence/KVS transports and a mocked Forge bridge; they do not prove live deployed behavior. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for the live checks and remaining gaps.
+Tests validate behavior using mocked Jira/Confluence/KVS transports and a mocked Forge bridge; they do not prove live deployed behavior. See [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) for the live checks and remaining gaps.
 
 ## Demo
 
@@ -143,8 +143,8 @@ This data is on the second development site and is synthetic. The agent does not
 
 ## More documentation
 
-- [Implementation status and live checks](IMPLEMENTATION_STATUS.md)
-- [Decisions and trade-offs](DECISIONS.md)
+- [Implementation status and live checks](docs/IMPLEMENTATION_STATUS.md)
+- [Decisions and trade-offs](docs/DECISIONS.md)
 - [Original product plan](docs/implementation_plan.md)
 - [Rovo action plan and results](docs/PHASE5_ROVO_ACTION_PLAN.md)
 - [AI claims plan](docs/PHASE4_SEMANTIC_CLAIMS_PLAN.md)

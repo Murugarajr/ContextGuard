@@ -1,6 +1,6 @@
 # First selected-page Confluence live attempt — prerequisite unavailable
 
-**Status note (2026-11-11):** this document describes the 2026-11-07 plan and its failed attempt on development 3.0.0. The trusted-site repair was subsequently implemented and deployed as 3.1.0, and the 2026-11-11 outcomes (one successful PAY-1 → page 229702 collection, the PAY-2 no-reference control, and one paired Collect + Refresh) are recorded with their boundaries in [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md). Target classification remains unverified and Phase 2 incomplete. The body below is retained unchanged as history.
+**Status note (2026-11-11):** this document describes the 2026-11-07 plan and its failed attempt on development 3.0.0. The trusted-site repair was subsequently implemented and deployed as 3.1.0, and the 2026-11-11 outcomes (one successful PAY-1 → page 229702 collection, the PAY-2 no-reference control, and one paired Collect + Refresh) are recorded with their boundaries in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md). Target classification remains unverified and Phase 2 incomplete. The body below is retained unchanged as history.
 
 ## First controlled live attempt — prerequisite unavailable
 
