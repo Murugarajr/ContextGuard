@@ -1,5 +1,7 @@
 # ContextGuard
 
+![ContextGuard: know what could stop a release before you ship it. The demo release scores 35 out of 100.](assets/readme-banner.png)
+
 ContextGuard checks whether a Jira release is ready to ship and shows the evidence behind every risk.
 
 A release can look finished in Jira while a decision has changed, another team's work isn't done, or a requirement was never written down. ContextGuard reads the release and its linked evidence, then gives a score out of 100. It also lists what it could not check, so missing evidence never looks like a pass.
