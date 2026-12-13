@@ -116,11 +116,13 @@ New links appear fast enough for the button. A third link timing (0.4 s) was dis
 
 The user installed the app from the installation link and ran the demo. Jira and Confluence both connected, all seven items were created, and the panel scored 35 with the same four findings. It also showed three problems:
 
-1. **The demo was blocked at first with "Fix versions is not available".** A new project may not have Jira's Releases feature. Adding it fixed this: **+** in the project's tabs, **Releases**, **Add to navigation**. Production `2.1.0` explains these steps in the panel; the new message has not been seen live.
+1. **The demo was blocked at first with "Fix versions is not available".** A new project may not have Jira's Releases feature. Adding it fixed this: **+** in the project's tabs, **Releases**, **Add to navigation**. Production `2.1.0` explains these steps in the panel.
 2. **The AI section showed a button that cannot work in production.** The backend refuses before reading or sending anything, so no data was at risk. Production `2.1.0` hides the section where AI is off, checked live on `one-atlas-mynq`.
 3. **There was no Rovo.** Atlassian says the [Free plan does not include it](https://www.atlassian.com/software/jira/pricing). The production agent was tested on `one-atlas-mynq` instead: 35, with the same four findings, in 4.5 s. Three dependency queries failed at first and recovered on the automatic retry.
 
-In Mobile Dev, Jira gave the demo issues to the project's default assignee, so a colleague can be assigned demo work. The next version assigns them to the person who clicks the button. It is built and tested locally, but not deployed.
+In Mobile Dev, Jira gave the demo issues to the project's default assignee, so a colleague can be assigned demo work. Development `7.2.0` and production `2.2.0` assign them to the person who clicks the button.
+
+**Second run (production `2.2.0`, `anh-the`, 2026-12-13):** the user started again in a new project without Releases. The panel's message got them past it in about 30 seconds. Confluence then rejected the page twice, probably because the first demo page was still in that space; nothing was created. With another space, the demo was created and scored 35. The four release issues shown in the panel were assigned to the user; in the first run they were unassigned. Replacing a different default assignee has not been checked live. The following version explains a rejected page and adds **Try again**; only automated tests cover that message.
 
 ## 8. Decisions
 

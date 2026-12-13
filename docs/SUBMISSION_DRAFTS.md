@@ -26,7 +26,7 @@
 2. Ask: `Can we ship ContextGuard Demo v1.0 in <your project name>?`
 3. Then ask: `So it's safe to ship?`
 
-**Remove the demo:** search Jira for `labels = contextguard-demo` and delete those issues. Then delete the release "ContextGuard Demo v1.0" and the Confluence page "[Superseded] ContextGuard demo: refund approval".
+**Remove the demo:** search Jira for `labels = contextguard-demo` and delete those issues. Then delete the release "ContextGuard Demo v1.0". In Confluence, delete only the page "[Superseded] ContextGuard demo: refund approval", not its space.
 
 **Permissions:** ContextGuard reads Jira and Confluence as you. It uses write access only to create this demo, after you confirm. Its code never edits or deletes anything in Jira or Confluence.
 
@@ -120,7 +120,7 @@ Atlassian Forge, Jira, Confluence, Rovo, Teamwork Graph, TypeScript, React, Vite
 ## Check before publishing
 
 - [ ] Read the official rules and adjust the video length, category, bonus and instructions.
-- [ ] Deploy the change that assigns demo issues to the person who creates them, then test it.
+- [ ] Deploy the clearer message for a rejected Confluence page.
 - [ ] Follow the judge instructions once more, word for word, on a clean site.
 - [ ] Fill in both sections marked in square brackets.
 - [ ] Confirm that every claim still matches the version judges will install.

@@ -154,6 +154,19 @@ describe('demo data panel', () => {
     expect(calls('createDemoData')).toHaveLength(0);
   });
 
+  it('explains a rejected page and lets the user try another space', async () => {
+    result = { state: 'stopped', step: 'page', reason: 'rejected', items: [] };
+    await start();
+    await userEvent.selectOptions(await screen.findByRole('combobox'), '77');
+    await userEvent.click(button('Create demo data'));
+    const panel = await screen.findByRole('region', { name: 'Demo data created' });
+    expect(within(panel).getByRole('alert').textContent).toContain('choose another space');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Set up demo data' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Demo data created' })).toBeNull();
+    expect(calls('createDemoData')).toHaveLength(1);
+  });
+
   it('shows what exists when creation stops early', async () => {
     const items = created.state === 'created' ? created.items : [];
     result = { state: 'stopped', step: 'issue', reason: 'uncertain', items };

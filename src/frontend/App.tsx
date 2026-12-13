@@ -164,7 +164,7 @@ function ProjectPage({
           </>
         )}
       </section>
-      {demo && <DemoItems result={demo} />}
+      {demo && <DemoItems result={demo} retry={refreshList} />}
       {release && <ReleaseIssues key={`${release.kind}:${release.id}`} release={release} />}
       {release && (
         <ReleaseSnapshots key={`snapshots:${release.kind}:${release.id}`} release={release} />

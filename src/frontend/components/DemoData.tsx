@@ -48,7 +48,7 @@ const REASON: Record<DemoFailureReason, string> = {
 };
 
 /** Created items stay listed after the release list reloads, so this lives in the parent. */
-export function DemoItems({ result }: { result: DemoResult }) {
+export function DemoItems({ result, retry }: { result: DemoResult; retry: () => void }) {
   const [linkError, setLinkError] = useState('');
   if (result.state !== 'created' && result.state !== 'stopped') return null;
   const open = (item: DemoItem) => {
@@ -70,7 +70,10 @@ export function DemoItems({ result }: { result: DemoResult }) {
         <>
           <h2>Demo data is incomplete</h2>
           <p className="error-text" role="alert">
-            ContextGuard stopped at {STEP[result.step]}. {REASON[result.reason]}
+            ContextGuard stopped at {STEP[result.step]}.{' '}
+            {result.step === 'page' && result.reason === 'rejected'
+              ? `Confluence rejected it. The space probably already has a page called “${DEMO_PAGE_TITLE}”. Delete that page or choose another space, then try again.`
+              : REASON[result.reason]}
           </p>
         </>
       )}
@@ -85,7 +88,10 @@ export function DemoItems({ result }: { result: DemoResult }) {
           ))}
         </ul>
       ) : (
-        <p>No earlier items were created.</p>
+        <>
+          <p>No earlier items were created.</p>
+          <button onClick={retry}>Try again</button>
+        </>
       )}
       {result.items.length > 0 && <RemovalSteps incomplete={result.state === 'stopped'} />}
       {linkError && (

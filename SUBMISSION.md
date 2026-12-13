@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-12. **Deadline:** 22 December 2026, 12:00 PM PST.
 
-**Status:** the app works on development version `7.1.0`. It is not ready to submit: production `2.1.0` is deployed and its panel, demo data and Rovo agent passed live checks, but the video and Devpost entry are open (see [Still to do](#still-to-do)).
+**Status:** the app works on development version `7.2.0`. It is not ready to submit: production `2.2.0` is deployed and its panel, demo data and Rovo agent passed live checks, but the video and Devpost entry are open (see [Still to do](#still-to-do)).
 
 ## What it is
 
