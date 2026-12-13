@@ -1,5 +1,17 @@
 # Architecture and implementation decisions
 
+## 2026-12-13 — Use Jira's link status when Teamwork Graph breaks
+
+**Context:** From 21:27 on 2026-12-13, every Teamwork Graph query failed, in development and in the unchanged production version. The demo release lost its dependency and scored 55 instead of 35. Jira's issue search, which ContextGuard already calls, returns each linked issue's status.
+
+**Decision:** Teamwork Graph stays the main source. When it breaks (`graphql-error`, `upstream-error`, `rate-limited`, `response-limit`, `malformed`, or too slow), use the status Jira returned with the "is blocked by" link. The finding keeps the same rule and 20 points, credits Jira as its evidence, and the source stays partial. Stop waiting for Teamwork Graph after 15 seconds, because Forge ends a panel request at 25.
+
+**Not covered:** a sign-in or access refusal, and a dependency Teamwork Graph answered without, are never replaced by Jira's status. A missing or unknown status stays not evaluated.
+
+**Alternatives:** Waiting for a fix was rejected because judges may test during the outage. Replacing Teamwork Graph with Jira links was rejected because it would hide whether the graph works.
+
+**Consequences:** No new permission or request. With Teamwork Graph down, the demo scores 35 / 100 in the panel and in Rovo on development `7.6.0`.
+
 ## 2026-12-12 — Rovo agent answers in every environment; AI panel stays development-only (R4 settled)
 
 **Context:** Judges appear to install the app from a link, and Forge describes links for production apps only. The agent answered "not enabled" outside development. Testing on sample projects also showed that Rovo sends "Mobile Dev Version 1.0" as the release with no project (3 of 3 tries), so the agent asked for a project the user had already named.

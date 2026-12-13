@@ -9,7 +9,7 @@ It is an Atlassian Forge app with two ways in:
 
 ## Current status
 
-Development version **7.3.0** is installed on one development site, and **6.8.0** on another, both for Jira and Confluence. Production **2.3.0** has the same code as 7.3.0 and is installed on a clean site and on one development site. Its panel, demo data and Rovo agent passed live checks. There is no Marketplace listing. The live checks behind each feature are in [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
+Development version **7.6.0** is installed on one development site, and **6.8.0** on another, both for Jira and Confluence. Production **2.3.0** has the code of development 7.3.0, so it doesn't yet have **Run full check**, grouped findings, the Jira backup for dependencies or the MCP tool. It is installed on a clean site and on one development site. Its panel, demo data and Rovo agent passed live checks. There is no Marketplace listing. The live checks behind each feature are in [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 
 ## What it checks
 
@@ -31,13 +31,14 @@ Evidence that is missing, denied, failed or over a limit is listed as **not eval
 
 - **Release selection:** fix versions and epics in the current Jira project.
 - **Confluence evidence:** collects up to 5 pages linked from the release's issue descriptions, with their version history.
-- **Dependencies:** finds "blocked by" issues outside the release through Teamwork Graph, up to 10. A failed query is retried once.
+- **Dependencies:** finds "blocked by" issues outside the release through Teamwork Graph, up to 10. A failed query is retried once. If it still fails, ContextGuard uses the status in Jira's own issue links and says so.
 - **Decision drift:** finds superseded decisions and pages changed after work started, using fixed rules. It does not compare meaning.
 - **AI claim candidates (development only, hidden elsewhere):** after Confluence pages are collected, and on request, Claude Haiku 5.5 through Forge LLMs extracts decisions and requirements from the collected pages and flags possible conflicts with linked issues. Each candidate must quote its source word for word, is labelled as AI-generated, and never changes the score.
 - **Release snapshots:** save, view, compare and delete copies of a release's issue list. They expire after 90 days.
 - **Rovo agent:** reports the score, the top five risks, links and what was not checked. It asks when the project or release is unclear, and never says a release is safe to ship.
+- **MCP tool:** offers the same read-only report to other agents. Tested in Rovo Studio only, not from an outside MCP client.
 
-**Not built:** Bitbucket pull-request checks, MCP tools, and changes to your own work in Jira or Confluence, such as creating a checklist.
+**Not built:** Bitbucket pull-request checks, and changes to your own work in Jira or Confluence, such as creating a checklist.
 
 ## Architecture
 

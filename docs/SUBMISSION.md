@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-12. **Deadline:** 22 December 2026, 12:00 PM PST.
 
-**Status:** the app works on development version `7.3.0`. It is not ready to submit: production `2.3.0` is deployed and its panel, demo data and Rovo agent passed live checks, but the video and Devpost entry are open (see [Still to do](#still-to-do)).
+**Status:** the app works on development version `7.6.0`. It is not ready to submit: production `2.3.0` is deployed and its panel, demo data and Rovo agent passed live checks, but the video and Devpost entry are open (see [Still to do](#still-to-do)).
 
 ## What it is
 
@@ -20,13 +20,13 @@
 | ---------------- | --------------------------------------------------------------------------------------- | --------------------------- |
 | Forge            | Jira project page, backend functions and storage for snapshots                          | Working, development        |
 | Jira, Confluence | Versions, epics, issues and linked pages with their history, read as the signed-in user | Working, development        |
-| Teamwork Graph   | "Blocked by" dependencies outside the release                                           | Working, development        |
+| Teamwork Graph   | "Blocked by" dependencies outside the release                                           | Built; failing since 13 Dec |
 | Rovo agent       | Answers release-readiness questions with the same score, risks and links as the panel   | Working, development        |
 | Forge LLMs       | Suggests possible conflicts between decision pages and issues, using Claude Haiku 5.5   | Development only, see below |
-| MCP tools        | Offers the existing read-only report to MCP clients                                     | Built, not tested live      |
+| MCP tools        | Offers the existing read-only report to MCP clients                                     | Working in Rovo Studio      |
 | Bitbucket        | None; every assessment says pull requests were not checked                              | Not built                   |
 
-**Bonus prizes:** enter Best Agents and Teamwork Graph. Both have working features. MCP is built but not tested live, so don't claim it yet.
+**Bonus prizes:** enter Best Agents and Teamwork Graph. Teamwork Graph has failed on Atlassian's side since 13 December, and Jira's issue links fill the gap. Check that it answers before claiming that prize. MCP works in Rovo Studio but has not been tested from an outside client.
 
 ## Evidence that it works
 
@@ -64,7 +64,7 @@ Checked against the [official rules](https://codegeist2026.devpost.com/rules), p
 | Instructions      | Must cover every configuration step                                                                                            | [Drafted](SUBMISSION_DRAFTS.md)                                                                            |
 | Video             | Public on YouTube, under 5 minutes, showing the app working. No third-party trademarks or copyrighted music without permission | [Script drafted](SUBMISSION_DRAFTS.md), under 3 minutes                                                    |
 | Category          | Software Teams, Business Teams or Specialized Industries                                                                       | Apps for Software Teams                                                                                    |
-| Bonus prizes      | Select the ones that apply, with any write-up. A submission can win at most one grand prize and one bonus prize                | Best Agents (`rovo:agent`) and Teamwork Graph. MCP: module built, not tested live                          |
+| Bonus prizes      | Select the ones that apply, with any write-up. A submission can win at most one grand prize and one bonus prize                | Best Agents (`rovo:agent`) and Teamwork Graph. MCP: works in Rovo Studio, no outside client tested         |
 | Marketplace bonus | Published, or submitted for listing                                                                                            | Not entered: Atlassian's console says an app submitted for listing can't be shared by installation link    |
 | Source code       | The rules don't ask for a repository. Check the submission form too                                                            | Repository stays private                                                                                   |
 | Language          | English, or with an English translation                                                                                        | Met                                                                                                        |

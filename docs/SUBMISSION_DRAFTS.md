@@ -57,6 +57,7 @@ Target: about three minutes. The limit is five. Record the production version in
 - For another take, reopen the blocker first.
 - Hide bookmarks, other tabs, notifications and email addresses. Never show the installation link.
 - Don't show the AI section. It is off in production, so judges can't use it.
+- Check whether Teamwork Graph is answering. If the panel says it used Jira issue links, don't say the dependency came from Teamwork Graph.
 - Trim waiting time, but don't change any result.
 
 ## 3. Devpost entry
@@ -69,7 +70,7 @@ Target: about three minutes. The limit is five. Record the production version in
 
 **Best Agents write-up:** ContextGuard includes a `rovo:agent` with one read-only action. Ask it whether a release can ship, and it returns the score, main risks, evidence links and what was not checked. It uses the same rules as the Jira panel, asks when the project or release is unclear, and is instructed never to say a release is safe.
 
-**Teamwork Graph write-up:** ContextGuard reads the Teamwork Graph API to find work outside a release that blocks it, then checks whether that work is done. An unfinished dependency lowers the score by 20 points. A failed query is retried once, then reported as not checked.
+**Teamwork Graph write-up:** ContextGuard reads the Teamwork Graph API to find work outside a release that blocks it, then checks whether that work is done. An unfinished dependency lowers the score by 20 points. A failed query is retried once. If it still fails, ContextGuard uses the status in Jira's issue links and says that Teamwork Graph could not answer.
 
 ### Inspiration
 
@@ -103,7 +104,7 @@ Fixed rules in code set the score. No AI model can change it.
 
 ### Challenges we ran into
 
-- **Unreliable lookups:** Teamwork Graph queries sometimes failed. ContextGuard now retries a failed query once, and reports the check as not done if it fails again.
+- **Unreliable lookups:** Teamwork Graph queries sometimes failed. ContextGuard now retries a failed query once. If that fails too, it uses the status in Jira's own issue links and shows where the answer came from.
 - **Keeping the agent honest:** page titles are written by people and could contain instructions for an AI. We clean them before they reach the agent, and tested a title that told it to report 100 / 100. It didn't.
 - **Testing on a new site:** our first clean install stopped because the project had no releases. ContextGuard now explains how to fix that.
 
@@ -130,8 +131,8 @@ Atlassian Forge, Jira, Confluence, Rovo, Teamwork Graph, TypeScript, React, Vite
 
 - [x] Read the official rules and adjust the category and bonus prizes.
 - [x] Add a step to the video that resolves the blocker in Jira and shows the score change.
-- [ ] Deploy **Run full check**, grouped findings and the MCP module, then check the 60 / 100 step live.
-- [ ] If MCP passes a live test, add **Best app with Atlassian MCP** and its write-up. If not, remove the module.
+- [ ] Deploy **Run full check**, grouped findings, the Jira backup and the MCP module to production, then check the 60 / 100 step live.
+- [ ] Decide whether to enter **Best app with Atlassian MCP**. It passed in Rovo Studio on 2026-12-13, but no outside client has been tested.
 - [x] Deploy the clearer message for a rejected Confluence page (production `2.3.0`).
 - [ ] Follow the judge instructions once more, word for word, on a clean site.
 - [ ] Fill in both sections marked in square brackets.
