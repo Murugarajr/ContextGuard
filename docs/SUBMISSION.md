@@ -1,6 +1,6 @@
 # ContextGuard submission preparation
 
-**Updated:** 2026-12-12. **Deadline:** 22 December 2026, 12:00 PM PST.
+**Updated:** 2026-12-14. **Deadline:** 22 December 2026, 12:00 PM PST.
 
 **Status:** the app works on development version `7.6.0`. It is not ready to submit: production `2.4.0` is deployed and its panel passed the 35 to 60 check, but the video and Devpost entry are open (see [Still to do](#still-to-do)).
 
@@ -20,13 +20,13 @@
 | ---------------- | --------------------------------------------------------------------------------------- | --------------------------- |
 | Forge            | Jira project page, backend functions and storage for snapshots                          | Working, development        |
 | Jira, Confluence | Versions, epics, issues and linked pages with their history, read as the signed-in user | Working, development        |
-| Teamwork Graph   | "Blocked by" dependencies outside the release                                           | Built; failing since 13 Dec |
+| Teamwork Graph   | "Blocked by" dependencies outside the release                                           | Working, checked 14 Dec     |
 | Rovo agent       | Answers release-readiness questions with the same score, risks and links as the panel   | Working, development        |
 | Forge LLMs       | Suggests possible conflicts between decision pages and issues, using Claude Haiku 5.5   | Development only, see below |
 | MCP tools        | Offers the existing read-only report to MCP clients                                     | Working in Rovo Studio      |
 | Bitbucket        | None; every assessment says pull requests were not checked                              | Not built                   |
 
-**Bonus prizes:** enter Best Agents and Teamwork Graph. Teamwork Graph has failed on Atlassian's side since 13 December, and Jira's issue links fill the gap. Check that it answers before claiming that prize. MCP works in Rovo Studio but has not been tested from an outside client.
+**Bonus prizes:** enter Best Agents and Teamwork Graph. Teamwork Graph failed on Atlassian's side on 13 December and was working again on 14 December, when production scored the demo 35 / 100 without the Jira backup. Run the full check once more on the day you submit. MCP works in Rovo Studio but has not been tested from an outside client.
 
 ## Evidence that it works
 
